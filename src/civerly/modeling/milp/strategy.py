@@ -3,21 +3,14 @@ from collections.abc import Callable
 #
 from ... import model_options as MO
 from ...component import (
-    C_CVL,
     I_CVL,
-    XOR_CVL,
     ConstXOR_CVL,
-    LinearLayer_CVL,
     PermuteLayer_CVL,
-    AND_CVL,
-    SBox,
     SBox_CVL,
-    ROT_AND_CVL,
 )
-from ...util import translate_sat_clause
 
-from ..tools import _wordcoarse_perm_table, _get_divide_factor
-from ..tools import _identity_table, _rotation_table
+#
+from ..tools import _get_divide_factor, _identity_table, _wordcoarse_perm_table
 
 #
 from .core import MILPContext
@@ -69,9 +62,8 @@ def _encode_permute_layer(
 
 def encode_sbox_wordwise(component: SBox_CVL, ctx: MILPContext):
 
-    #if ctx.options.granularity == MO.GRANULARITY.WORDWISE:
+    # if ctx.options.granularity == MO.GRANULARITY.WORDWISE:
     # wordsize is set externally in wordbasedcipher.add_subcipher
     for i in range(component.input_length // component.wordsize):
         ctx.model.add_constraint(ctx.OUT[i] == ctx.IN[i])
         ctx.objective.append((-1, ctx.model.vars["IN"].get_index(i)))
-

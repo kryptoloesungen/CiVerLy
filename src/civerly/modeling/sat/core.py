@@ -1,11 +1,9 @@
 from numbers import Number
-from pathlib import Path
 
-from sage.sat.solvers.dimacs import DIMACS
+from ... import model_options as MO
 
 #
-from ...component import Component, SBox_CVL, SBox
-from ... import model_options as MO
+from ...component import Component, SBox, SBox_CVL
 from ...problem import SAT_CVL, SATVariable
 
 #

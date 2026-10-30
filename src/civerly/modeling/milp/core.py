@@ -1,13 +1,12 @@
 from numbers import Number
-from pathlib import Path
 
 #
 from sage.numerical.linear_functions import LinearFunction
 
 #
-from ...problem import MILP_CVL
-from ...component import Component
 from ... import model_options as MO
+from ...component import Component
+from ...problem import MILP_CVL
 
 #
 from ..core import EncodingContext

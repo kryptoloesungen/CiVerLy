@@ -1,61 +1,36 @@
-from collections.abc import Sequence
-from types import SimpleNamespace
-from functools import partial, cache
+from functools import cache, partial
 
 #
-from ....util import translate_sat_clause
 from ....component import (
-    I_CVL,
     C_CVL,
-    ModAdd_CVL,
-    ConstXOR_CVL,
-    PermuteLayer_CVL,
     XOR_CVL,
-    LinearLayer_CVL,
-    AND_CVL,
-    SBox,
-    SBox_CVL,
-    ROT_AND_CVL,
+    ModAdd_CVL,
 )
 
 #
 from ...tools import (
-    bits_to_int,
-    _linear_layer_equations,
-    _build_linear_equations,
     _build_differential_equations,
     _get_transition_table_differential,
 )
-from ...core import EncodingStrategy
 
 #
-from ..core import SATContext, get_sat_context, _AND_SBOX
+from ..core import _AND_SBOX, SATContext
+from ..strategy import (
+    encode_const_xor,  # noqa: F401
+    encode_id,  # noqa: F401
+    encode_permute_layer,  # noqa: F401
+)
 from ..tools import (
-    ParityEquation,
-    _encode_xor_equations,
-    _encode_xor_dummies_differential,
+    _encode_abg_helper,
+    _encode_and,
     _encode_linear_layer,
-    _parity_three_xor,
     _encode_sbox_direct,
     _encode_sbox_espresso,
-    _weighted_transition_rel,
-    _get_espresso_clauses,
-    _get_weighted_transition_data,
-    _encode_and,
+    _encode_xor_dummies_differential,
+    _encode_xor_equations,
+    _parity_three_xor,
     _precompute_one_bit_and,
-    _encode_abg_helper,
 )
-
-
-# Analysis independent; implemented in modeling.sat.strategy;
-# Imported here for "completeness" / as QoL feature
-#
-# (e.g. I expect civerly.modeling.sat.differential to have defaults for all functions;
-#  even if something is analysis independent, I, in theory, do not know this as a user
-#  and so I will try to import something like `encode_id` etc. from here. Hence, the extra import
-# )
-from ..strategy import encode_const_xor, encode_id, encode_permute_layer
-
 
 # [ C_CVL ]--------------------------------------------------------- *)
 
@@ -99,7 +74,9 @@ encode_linear_more_dummies = partial(
 
 
 encode_sbox_direct = partial(_encode_sbox_direct, _get_transition_table_differential)
-encode_sbox_espresso = partial(_encode_sbox_espresso, _get_transition_table_differential)
+encode_sbox_espresso = partial(
+    _encode_sbox_espresso, _get_transition_table_differential
+)
 
 # [ AND_CVL ]------------------------------------------------------- *)
 

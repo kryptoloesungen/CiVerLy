@@ -1,43 +1,20 @@
 from functools import partial
 
 #
-from ....util import translate_sat_clause
 from ....component import (
-    I_CVL,
     C_CVL,
-    ConstXOR_CVL,
-    PermuteLayer_CVL,
     XOR_CVL,
     LinearLayer_CVL,
-    AND_CVL,
-    SBox,
-    SBox_CVL,
-    ROT_AND_CVL,
 )
 
 #
 from ...tools import (
-    bits_to_int,
     _get_divide_factor,
-    _build_differential_equations,
     _get_transition_table_differential,
 )
-from ...core import EncodingStrategy
 
 #
-from ..core import MILPContext, MILPVariable
-from ..tools import (
-    _linear_layer_generalised_wordwise,
-    _linear_layer_branch_number,
-    _build_differential_matrix,
-    _linear_layer_convex_hull,
-    _linear_layer_more_dummies,
-    _encode_sbox_distorted,
-    _encode_sbox_convhull,
-    _encode_sbox_direct,
-    _encode_sbox_espresso,
-)
-
+from ..core import MILPContext
 
 # Analysis independent; implemented in modeling.sat.strategy;
 # Imported here for "completeness" / as QoL feature
@@ -46,8 +23,23 @@ from ..tools import (
 #  even if something is analysis independent, I, in theory, do not know this as a user
 #  and so I will try to import something like `encode_id` etc. from here. Hence, the extra import
 # )
-from ..strategy import encode_const_xor, encode_id, _encode_permute_layer, encode_sbox_wordwise
-
+from ..strategy import (
+    _encode_permute_layer,
+    encode_const_xor,  # noqa: F401
+    encode_id,  # noqa: F401
+    encode_sbox_wordwise,  # noqa: F401
+)
+from ..tools import (
+    _build_differential_matrix,
+    _encode_sbox_convhull,
+    _encode_sbox_direct,
+    _encode_sbox_distorted,
+    _encode_sbox_espresso,
+    _linear_layer_branch_number,
+    _linear_layer_convex_hull,
+    _linear_layer_generalised_wordwise,
+    _linear_layer_more_dummies,
+)
 
 # [ C_CVL ]--------------------------------------------------------- *)
 
@@ -76,7 +68,8 @@ def encode_xor(component: XOR_CVL, ctx: MILPContext) -> None:
 
         for assignment, rhs in assignments_rhs:
             ctx.model.add_constraint(
-                sum(-var if value else var for var, value in zip(variables, assignment)) >= rhs
+                sum(-var if value else var for var, value in zip(variables, assignment))
+                >= rhs
             )
 
 
@@ -112,8 +105,14 @@ encode_permute_layer_branch_number = partial(
 
 # [ SBox_CVL (Bitwise) ]-------------------------------------------- *)
 
-encode_sbox_distorted_ball = partial(_encode_sbox_distorted, _get_transition_table_differential)
+encode_sbox_distorted_ball = partial(
+    _encode_sbox_distorted, _get_transition_table_differential
+)
 
-encode_sbox_convex_hull = partial(_encode_sbox_convhull, _get_transition_table_differential)
+encode_sbox_convex_hull = partial(
+    _encode_sbox_convhull, _get_transition_table_differential
+)
 encode_sbox_direct = partial(_encode_sbox_direct, _get_transition_table_differential)
-encode_sbox_espresso = partial(_encode_sbox_espresso, _get_transition_table_differential)
+encode_sbox_espresso = partial(
+    _encode_sbox_espresso, _get_transition_table_differential
+)

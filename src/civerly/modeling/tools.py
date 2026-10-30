@@ -3,18 +3,11 @@ Various utility functions / shared code across all different analysis types / op
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import cache
-from itertools import product
-from dataclasses import dataclass, field
-from typing import Any
-from typing import TYPE_CHECKING
-from typing_extensions import Literal
+from typing import Any, Literal
+
 import numpy as np
-
-
-#
-from sage.crypto.sbox import SBox
-
 
 #
 from .. import model_options as MO
@@ -22,7 +15,6 @@ from ..component import Component, LinearLayer_CVL, SBox_CVL
 
 #
 from .core import EncodingContext
-from .milp.core import MILPContext
 
 # [ Standalone ]---------------------------------------------------- *)
 
@@ -34,7 +26,7 @@ def _get_divide_factor(component: Component, options: MO.MODEL_OPTIONS):
 
 
 def int_to_bits(integer: int, width: int) -> tuple[int, ...]:
-    return list(int(bit) for bit in f"{integer:0{width}b}")
+    return [int(bit) for bit in f"{integer:0{width}b}"]
 
 
 def bits_to_int(bits: tuple[int, ...]) -> int:
@@ -116,7 +108,7 @@ def _get_weighted_transition_data(
         (
             *transition.bits,
             *(
-              int(i == metric_index[transition.metric]) 
+              int(i == metric_index[transition.metric])
               for i in range(len(metrics))
              ),
         )
@@ -152,12 +144,16 @@ def _weighted_transition_rel(
 # [ get DDTs for linear or differential analysis ]------------------ *)
 
 
-def _get_transition_table_differential(component: SBox_CVL) -> Sequence[Sequence[int, ...], ...]:
+def _get_transition_table_differential(
+    component: SBox_CVL,
+) -> Sequence[Sequence[int, ...], ...]:
     table = component.S.difference_distribution_table()
     return table, component.S.input_size(), component.S.output_size()
 
 
-def _get_transition_table_linear(component: SBox_CVL) -> Sequence[Sequence[int, ...], ...]:
+def _get_transition_table_linear(
+    component: SBox_CVL,
+) -> Sequence[Sequence[int, ...], ...]:
     sbox = component.S
     table = tuple(
         tuple(abs(int(entry * len(sbox))) for entry in row)

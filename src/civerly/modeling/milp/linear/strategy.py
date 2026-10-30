@@ -1,43 +1,21 @@
 from functools import partial
 
 #
-from ....util import translate_sat_clause
 from ....component import (
-    I_CVL,
     C_CVL,
-    ConstXOR_CVL,
-    PermuteLayer_CVL,
     XOR_CVL,
     LinearLayer_CVL,
-    AND_CVL,
-    SBox,
     SBox_CVL,
-    ROT_AND_CVL,
 )
 
 #
 from ...tools import (
-    bits_to_int,
     _get_divide_factor,
-    _build_linear_equations,
     _get_transition_table_linear,
 )
-from ...core import EncodingStrategy
 
 #
-from ..core import MILPContext, MILPVariable
-from ..tools import (
-    _linear_layer_generalised_wordwise,
-    _linear_layer_branch_number,
-    _build_linear_matrix,
-    _linear_layer_more_dummies,
-    _linear_layer_convex_hull,
-    _encode_sbox_distorted,
-    _encode_sbox_convhull,
-    _encode_sbox_direct,
-    _encode_sbox_espresso,
-)
-
+from ..core import MILPContext
 
 # Analysis independent; implemented in modeling.sat.strategy;
 # Imported here for "completeness" / as QoL feature
@@ -46,8 +24,23 @@ from ..tools import (
 #  even if something is analysis independent, I, in theory, do not know this as a user
 #  and so I will try to import something like `encode_id` etc. from here. Hence, the extra import
 # )
-from ..strategy import encode_const_xor, encode_id, _encode_permute_layer, encode_sbox_wordwise
-
+from ..strategy import (
+    _encode_permute_layer,
+    encode_const_xor,  # noqa: F401
+    encode_id,  # noqa: F401
+    encode_sbox_wordwise,  # noqa: F401
+)
+from ..tools import (
+    _build_linear_matrix,
+    _encode_sbox_convhull,
+    _encode_sbox_direct,
+    _encode_sbox_distorted,
+    _encode_sbox_espresso,
+    _linear_layer_branch_number,
+    _linear_layer_convex_hull,
+    _linear_layer_generalised_wordwise,
+    _linear_layer_more_dummies,
+)
 
 # [ C_CVL ]--------------------------------------------------------- *)
 
@@ -83,11 +76,15 @@ encode_linear_branch_number = partial(_linear_layer_branch_number, "linear")
 
 
 def encode_linear_more_dummies(component: LinearLayer_CVL, ctx: MILPContext) -> None:
-    _linear_layer_more_dummies(component.binary_matrix.transpose(), ctx.OUT, ctx.IN, ctx)
+    _linear_layer_more_dummies(
+        component.binary_matrix.transpose(), ctx.OUT, ctx.IN, ctx
+    )
 
 
 def encode_linear_convex_hull(component: LinearLayer_CVL, ctx: MILPContext) -> None:
-    _linear_layer_convex_hull(component, ctx, component.binary_matrix.transpose(), ctx.OUT, ctx.IN)
+    _linear_layer_convex_hull(
+        component, ctx, component.binary_matrix.transpose(), ctx.OUT, ctx.IN
+    )
 
 
 # [ PermuteLayer_CVL ]---------------------------------------------- *)
@@ -118,5 +115,3 @@ encode_sbox_distorted_ball = partial(_encode_sbox_distorted, _get_tt_for_db)
 encode_sbox_convex_hull = partial(_encode_sbox_convhull, _get_transition_table_linear)
 encode_sbox_direct = partial(_encode_sbox_direct, _get_transition_table_linear)
 encode_sbox_espresso = partial(_encode_sbox_espresso, _get_transition_table_linear)
-
-

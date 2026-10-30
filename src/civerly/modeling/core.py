@@ -1,19 +1,19 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Generic, TypeVar, TYPE_CHECKING
-
 from functools import singledispatch
+from typing import Generic, TypeVar
 
 #
 from ..component import Component
-from ..model_options import MODEL_OPTIONS
 
 # [ Types ]--------------------------------------------------------- *)
 
 ModelT = TypeVar("ModelT")
 VarT = TypeVar("VarT")
 ObjectiveTermT = TypeVar("ObjectiveTermT")
-OptionsT = TypeVar("OptionsT")  # idk, in case we want to allow some more options / user options
+OptionsT = TypeVar(
+    "OptionsT"
+)  # idk, in case we want to allow some more options / user options
 
 
 # [ context ]------------------------------------------------------- *)
@@ -48,10 +48,7 @@ type EncodingStrategy = Callable[[Component, EncodingContext], None]
 
 @singledispatch
 def encode(component: Component, ctx: EncodingContext):
-    r"""
-    """
+    r"""nil"""
     from .tools import type_name
+
     raise NotImplementedError(f"no encoder defined for {type_name(component)}.")
-    
-
-

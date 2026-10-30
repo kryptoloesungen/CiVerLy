@@ -1,75 +1,43 @@
 import zlib
-from dataclasses import dataclass
-from itertools import product
-from functools import cache
-from math import log2
-from numbers import Number
-from pathlib import Path
 from collections.abc import Callable
-from typing_extensions import Literal
+from math import log2
+from typing import Literal
 
+from sage.geometry.polyhedron.constructor import Polyhedron
+from sage.matrix.constructor import Matrix as matrix
+from sage.modules.free_module import VectorSpace
+from sage.modules.free_module_element import vector
 
 #
 from sage.modules.vector_mod2_dense import Vector_mod2_dense as binvector_t
-from sage.modules.free_module_element import vector
-from sage.matrix.constructor import Matrix as matrix
-from sage.matrix.special import block_matrix, identity_matrix
 from sage.rings.finite_rings.finite_field_constructor import GF
-from sage.geometry.polyhedron.constructor import Polyhedron
-from sage.modules.free_module import VectorSpace
-from sage.rings.integer import Integer
 from sage.rings.integer_ring import ZZ
 
+from ...component import (
+    LinearLayer_CVL,
+    SBox_CVL,
+)
 
 #
 from ...problem import MILP_CVL
-from ...util import list_of_predecessor_vector_indices, suppress_output, translate_sat_clause
-from ... import model_options as MO
-from ...component import (
-    Component,
-    AND_CVL,
-    C_CVL,
-    I_CVL,
-    XOR_CVL,
-    ConstXOR_CVL,
-    LinearLayer_CVL,
-    RotateLayer_CVL,
-    ModAdd_CVL,
-    PermuteLayer_CVL,
-    SBox_CVL,
-    ROT_AND_CVL,
+from ...util import (
+    list_of_predecessor_vector_indices,
+    suppress_output,
+    translate_sat_clause,
 )
 
 #
 from ..tools import (
-    ParityEquation,
-    _get_divide_factor,
-    int_to_bits,
-    bits_to_int,
-    _weighted_transition_rel,
-    _get_weighted_transition_data,
-    build_eq_t,
-    WeightedTransitions,
     WeightedTransitionData,
-    Bit,
+    WeightedTransitions,
+    _get_weighted_transition_data,
+    _weighted_transition_rel,
+    bits_to_int,
+    int_to_bits,
 )
 
 #
-from .core import MILPVariable, MILPContext
-
-# [ Utilities for _SAT encoding_ of probablistic transitions ]------ *)
-#
-#
-# [ Precomputation ]------------------------------------------------ *)
-#
-#
-# [ # Two-Bit AND ]------------------------------------------------- *)
-#
-# precomputation for the 2-to-1 bit ANDs (x AND y)
-
-
-# [ ABG Helper for ModAdd encoding ]-------------------------------- *)
-
+from .core import MILPContext
 
 # [ LinearLayer_CVL ]----------------------------------------------- *)
 
@@ -79,8 +47,8 @@ from .core import MILPVariable, MILPContext
 
 def _linear_layer_more_dummies(matrix, IN, OUT, ctx: MILPContext):
     """nil"""
-    from math import ceil
     from itertools import chain
+    from math import ceil
 
     # fmt: off
     equations: tuple[tuple[int], ...] = tuple(
@@ -108,15 +76,17 @@ def _linear_layer_more_dummies(matrix, IN, OUT, ctx: MILPContext):
     #     ctx.model.add_constraint(sum(eq.variables) == 2 * dummy[i])
 
 
-def _linear_layer_convex_hull(component: LinearLayer_CVL, ctx: MILPContext, matrix, IN, OUT):
+def _linear_layer_convex_hull(
+    component: LinearLayer_CVL, ctx: MILPContext, matrix, IN, OUT
+):
     # [mtvkn@impulsivebishop]
     # I want to be a smartass again
     # This time, however, I know for a fact that
     # the model will be different because I want to use a different representation
     # of the parity polytope and I don't know if it is a good idea
 
-    from math import ceil
     from itertools import chain
+    from math import ceil
 
     # fmt: off
     equations: tuple[tuple[int], ...] = tuple(
@@ -131,7 +101,7 @@ def _linear_layer_convex_hull(component: LinearLayer_CVL, ctx: MILPContext, matr
     # _even_parity_polytope_h_form(ctx, matrix, IN, OUT)
     # ^^^^^^^^^^^^ gives more constraints, actually
 
-    from ...util import int_to_vec, hw
+    from ...util import hw, int_to_vec
 
     for i, tup in enumerate(equations):
         # set of possible transitions: all transitions with even
@@ -255,13 +225,17 @@ def _linear_layer_generalised_wordwise(
             # Two special cases: [0,...,0], [1,...,1] are recognized
             # as impossible (since the matrix is trivial then)
 
-            current_dimension = binmatrix.ncols() - matrix(GF(2), matrix_to_be_solved).rank()
+            current_dimension = (
+                binmatrix.ncols() - matrix(GF(2), matrix_to_be_solved).rank()
+            )
             # current_dimension = matrix(GF(2), matrix_to_be_solved).right_kernel().dimension()
             dimensions.append(current_dimension)
 
             # wordsize is set externally in
             # wordbasedcipher.add_subcipher
-            predecessors = list_of_predecessor_vector_indices(vector(GF(2), wordarr), vec_len_both)
+            predecessors = list_of_predecessor_vector_indices(
+                vector(GF(2), wordarr), vec_len_both
+            )
             # predecessors contains
             # {u | u \prec (i_wordarr + o_wordarr)},
             # with u \prec v <=> u_i \leq v_i \forall i
@@ -369,9 +343,7 @@ def reduction_algorithm_ST17(
             + str(sum([ZZ(i) for i in compmat[-1]]))
         )
     elif isinstance(component, SBox_CVL):
-        file_name = (
-            f"{zlib.crc32(''.join([f'{s_entry:x}' for s_entry in component.S]).encode('utf-8')):x}"
-        )
+        file_name = f"{zlib.crc32(''.join([f'{s_entry:x}' for s_entry in component.S]).encode('utf-8')):x}"
     else:
         # [mtvkn@impulsivebishop] ok, but then we do not need the assertion check above
         raise ValueError(
@@ -502,8 +474,9 @@ def _encode_sbox_convhull(
 ):
     """nil"""
 
-    from civerly.distorted_balls import distorted_balls
     import json
+
+    from civerly.distorted_balls import distorted_balls
 
     transition_table, input_sz, output_sz = get_table_data_f(component)
     rel = _weighted_transition_rel(transition_table, input_sz, output_sz)
@@ -513,7 +486,8 @@ def _encode_sbox_convhull(
 
     # ----------------------------------------------------------------- *)
     ctx.objective.extend(
-        (log2(metric / rel.normalizer), PROB.get_index(i)) for i, metric in enumerate(metrics)
+        (log2(metric / rel.normalizer), PROB.get_index(i))
+        for i, metric in enumerate(metrics)
     )
 
 
@@ -527,8 +501,9 @@ def _encode_sbox_direct(
 ):
     """nil"""
 
-    from civerly.distorted_balls import distorted_balls
     import json
+
+    from civerly.distorted_balls import distorted_balls
 
     PROB = ctx.model.new_variable(name="PROB", binary=True)
 
@@ -548,14 +523,18 @@ def _encode_sbox_direct(
     )
     for impossible_transition in imposset:
         clause = tuple(
-            (-1) ** ((impossible_transition >> (L - i - 1)) & 1) * (i + 1) for i in range(L)
+            (-1) ** ((impossible_transition >> (L - i - 1)) & 1) * (i + 1)
+            for i in range(L)
         )
         constr = translate_sat_clause(VAR, clause)
-        ctx.model.add_constraint(sum(constr) >= 1 - sum(1 if lit < 0 else 0 for lit in clause))
+        ctx.model.add_constraint(
+            sum(constr) >= 1 - sum(1 if lit < 0 else 0 for lit in clause)
+        )
 
     # ----------------------------------------------------------------- *)
     ctx.objective.extend(
-        (log2(metric / rel.normalizer), PROB.get_index(i)) for i, metric in enumerate(metrics)
+        (log2(metric / rel.normalizer), PROB.get_index(i))
+        for i, metric in enumerate(metrics)
     )
 
 
@@ -569,8 +548,9 @@ def _encode_sbox_espresso(
 ):
     """nil"""
 
-    from civerly.distorted_balls import distorted_balls
     import json
+
+    from civerly.distorted_balls import distorted_balls
 
     PROB = ctx.model.new_variable(name="PROB", binary=True)
 
@@ -580,9 +560,9 @@ def _encode_sbox_espresso(
 
     esp_file_name = f"espresso-{
         zlib.crc32(
-            ''.join([str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]).encode(
-                'utf-8'
-            )
+            ''.join(
+                [str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]
+            ).encode('utf-8')
         ):x}.pla"
     pla_file = ctx.options.path / esp_file_name
     clauses = ctx.options.logic_minimizer.solve(pla_file, posset)
@@ -599,13 +579,13 @@ def _encode_sbox_espresso(
         # the rhs computes the hammingweight of the currently
         # processed transition vector
         ctx.model.add_constraint(
-        sum(constr) >= 
-        1 - sum([1 if lit < 0 else 0 for lit in clause])
+            sum(constr) >= 1 - sum([1 if lit < 0 else 0 for lit in clause])
         )
 
     # ----------------------------------------------------------------
     ctx.objective.extend(
-        (log2(metric / rel.normalizer), PROB.get_index(i)) for i, metric in enumerate(metrics)
+        (log2(metric / rel.normalizer), PROB.get_index(i))
+        for i, metric in enumerate(metrics)
     )
 
 
@@ -617,8 +597,9 @@ def _encode_sbox_distorted(
 ):
     """nil"""
 
-    from civerly.distorted_balls import distorted_balls
     import json
+
+    from civerly.distorted_balls import distorted_balls
 
     transition_table, input_sz, output_sz = get_table_data_f(component)
 
@@ -682,7 +663,9 @@ def _encode_sbox_distorted(
                 sum(
                     [
                         Z[ineq_index]
-                        for ineq_index, inequation in enumerate(inequations_for_prob[prob])
+                        for ineq_index, inequation in enumerate(
+                            inequations_for_prob[prob]
+                        )
                         if removes(inequation, point, input_sz, output_sz)
                     ]
                 )
@@ -701,7 +684,9 @@ def _encode_sbox_distorted(
         )
         for ineq_index, use in results["Z"].items():
             if use:  # if Z[ineq_index] was determined to be 1
-                selected_inequations[prob].append(inequations_for_prob[prob][ineq_index])
+                selected_inequations[prob].append(
+                    inequations_for_prob[prob][ineq_index]
+                )
 
     for prob_str, sel_ineq in selected_inequations.items():
         prob_index = posset.index(int(prob_str))
@@ -718,8 +703,12 @@ def _encode_sbox_distorted(
             # equation will therefore always be fulfilled if the
             # probability variable is zero, and it will match the
             # original inequation otherwise.
-            lhs -= PROB[prob_index] * non_zero_coefficients * 128  # probability encoding bits
-            ctx.model.add_constraint(lhs >= inequation[-1] - non_zero_coefficients * 128)
+            lhs -= (
+                PROB[prob_index] * non_zero_coefficients * 128
+            )  # probability encoding bits
+            ctx.model.add_constraint(
+                lhs >= inequation[-1] - non_zero_coefficients * 128
+            )
 
     # Add a constraint that at least one probability
     # variable needs to be one
@@ -748,7 +737,8 @@ def removes(inequation, point, input_length, output_length):
     )
     # Build left-hand side using coefficients given in inequation
     lhs = sum(
-        ((point[0] >> i) & 1) * inequation[input_length - i - 1] for i in range(input_length)
+        ((point[0] >> i) & 1) * inequation[input_length - i - 1]
+        for i in range(input_length)
     ) + sum(
         ((point[1] >> i) & 1) * inequation[input_length + output_length - i - 1]
         for i in range(output_length)

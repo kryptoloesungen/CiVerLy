@@ -1,49 +1,29 @@
-import zlib
-from dataclasses import dataclass
-from itertools import product
+from collections.abc import Callable
 from functools import cache, partial
 from math import log2
-from numbers import Number
-from pathlib import Path
-from collections.abc import Callable
-from typing_extensions import Literal
+from typing import Literal
 
 #
-from ... import model_options as MO
 from ...component import (
     AND_CVL,
-    C_CVL,
-    I_CVL,
-    XOR_CVL,
-    Component,
-    ConstXOR_CVL,
     LinearLayer_CVL,
-    RotateLayer_CVL,
-    ModAdd_CVL,
-    PermuteLayer_CVL,
     SBox_CVL,
-    ROT_AND_CVL,
 )
-
 
 #
 from ..tools import (
-    _get_weighted_transition_data,
+    ParityEquation,
     WeightedTransitionData,
+    WeightedTransitions,
+    _get_weighted_transition_data,
+    _parity_violating_assignments,
     _weighted_transition_rel,
     bits_to_int,
-    WeightedTransitions,
-    Bit,
-    ParityEquation,
-    _parity_violating_assignments,
-    _build_differential_equations,
-    _build_linear_equations,
     build_eq_t,
 )
 
 #
-from .core import SATVariable, SATContext
-
+from .core import SATContext, SATVariable
 
 # [ Bit Permutations ]---------------------------------------------- *)
 
@@ -118,8 +98,10 @@ def _get_espresso_clauses(posset):
         )
     # create espresso input
     espresso_input = [f".i {len(posset[0])}", ".o 1"]
-    for possible_transition in posset:
-        espresso_input.append("".join([str(t) for t in possible_transition]) + " 1")
+    espresso_input.extend(
+        "".join([str(t) for t in possible_transition]) + " 1"
+        for possible_transition in posset
+    )
     espresso_input.append(".e")
     espresso_input = "\n".join(espresso_input) + "\n"
 
@@ -140,7 +122,9 @@ def _get_espresso_clauses(posset):
             # i+1 to avoid sign errors
             # NOTE: in post-processing, we must subtract -1 again
             clause = tuple(
-                (-1) ** int(line[i]) * (i + 1) for i in range(len(posset[0])) if line[i] != "-"
+                (-1) ** int(line[i]) * (i + 1)
+                for i in range(len(posset[0]))
+                if line[i] != "-"
             )
             clauses.append(clause)
     return tuple(clauses)
@@ -171,7 +155,7 @@ def _encode_abg_helper(ctx: SATContext, width: int):
 def _parity_three_xor(width: int, IN, OUT):
     # fmt: off
     return tuple(
-        ParityEquation((IN[i], IN[i + width], OUT[i])) 
+        ParityEquation((IN[i], IN[i + width], OUT[i]))
         for i in range(width)
     )
     # fmt: on
@@ -180,8 +164,8 @@ def _parity_three_xor(width: int, IN, OUT):
 def _parity_equality(width: int, IN, OUT):
     # fmt: off
     return tuple(
-        ParityEquation(vars) 
-        for i in range(width) 
+        ParityEquation(vars)
+        for i in range(width)
         for vars in ((IN[i], IN[i + width]), (IN[i], OUT[i]))
     )
     # fmt: on
@@ -198,13 +182,15 @@ def _encode_parity_equation_direct_sat(variables: tuple[SATVariable, ...], rhs: 
     # So, if rhs == 0, we are excluding assignments with odd HW
     for assignment in _parity_violating_assignments(n=len(variables), rhs=rhs):
         ctx.model.add_clause(tuple(
-            -var if value else var 
+            -var if value else var
             for var, value in zip(variables, assignment, strict=False)
         ))
 # fmt: on
 
 
-def _encode_xor_equations(ctx: SATContext, equations: tuple[ParityEquation, ...]) -> None:
+def _encode_xor_equations(
+    ctx: SATContext, equations: tuple[ParityEquation, ...]
+) -> None:
     for equation in equations:
         _encode_parity_equation_direct_sat(equation.variables, equation.rhs, ctx)
 
@@ -348,8 +334,9 @@ def _encode_sbox_direct(
 
 
 def _precompute_one_bit_and(*args):
-    from .core import get_sat_context, _AND_SBOX
     from types import SimpleNamespace
+
+    from .core import _AND_SBOX, get_sat_context
 
     rel = _weighted_transition_rel(*args)
     metrics, posset = _get_weighted_transition_data(rel)
@@ -372,8 +359,9 @@ def _precompute_one_bit_and(*args):
 
 
 def _encode_and(get_and_model_f: Callable, component: AND_CVL, ctx: SATContext) -> None:
-    from ...util import translate_sat_clause
     from itertools import cycle
+
+    from ...util import translate_sat_clause
 
     onebit_ctx: SATContext
     onebit_rel: WeightedTransitions
@@ -387,7 +375,7 @@ def _encode_and(get_and_model_f: Callable, component: AND_CVL, ctx: SATContext) 
     n = component.word_length
     PROB = tuple(ctx.model.var() for _ in range(n * LP))
 
-    already_there = set(cl[0] for cl in ctx.model.clauses())
+    already_there = {cl[0] for cl in ctx.model.clauses()}
     for i in range(n):
         VAR = (ctx.IN[i], ctx.IN[n + i], ctx.OUT[i], *PROB[i * LP : (i + 1) * LP])
         for clause in onebit_ctx.model.clauses():
@@ -402,7 +390,7 @@ def _encode_and(get_and_model_f: Callable, component: AND_CVL, ctx: SATContext) 
     # fmt: off
     scale = 10**ctx.options.sat_precision
     ctx.objective.extend(
-        (-int(scale * log2(metric / onebit_rel.normalizer)), PROBi) 
+        (-int(scale * log2(metric / onebit_rel.normalizer)), PROBi)
         for PROBi, metric in zip(PROB, cycle(onebit_data.metrics))
     )
     # fmt: on
