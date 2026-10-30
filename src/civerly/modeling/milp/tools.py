@@ -79,7 +79,7 @@ def _linear_layer_more_dummies(matrix, IN, OUT, ctx: MILPContext):
 def _linear_layer_convex_hull(
     component: LinearLayer_CVL, ctx: MILPContext, matrix, IN, OUT
 ):
-    # [mtvkn@impulsivebishop]
+    # [mtvkn@wlog-working]
     # I want to be a smartass again
     # This time, however, I know for a fact that
     # the model will be different because I want to use a different representation
@@ -345,7 +345,7 @@ def reduction_algorithm_ST17(
     elif isinstance(component, SBox_CVL):
         file_name = f"{zlib.crc32(''.join([f'{s_entry:x}' for s_entry in component.S]).encode('utf-8')):x}"
     else:
-        # [mtvkn@impulsivebishop] ok, but then we do not need the assertion check above
+        # [mtvkn@wlog-working] ok, but then we do not need the assertion check above
         raise ValueError(
             "reduction_algorithm_ST17 can only be applied to "
             f"LinearLayer_CVL or SBox_CVL, not to {type(component)}"

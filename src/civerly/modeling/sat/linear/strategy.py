@@ -2,9 +2,12 @@ from functools import cache, partial
 
 #
 from ....component import (
+    AND_CVL,
     C_CVL,
+    ROT_AND_CVL,
     XOR_CVL,
     ModAdd_CVL,
+    RotateLayer_CVL,
 )
 
 #
@@ -140,3 +143,51 @@ def encode_mod_add(component: ModAdd_CVL, ctx: SATContext) -> None:
         ctx.model.add_clause((-beta[i], gamma[i], PROB[i]))
 
         ctx.objective.append((scale, PROB[i]))
+
+
+# ----------------------------------------------------------------- *)
+
+
+def encode_rot_and(component: ROT_AND_CVL, ctx: SATContext) -> None:
+    from ..core import get_context
+
+    w = component.word_length
+
+    rot_c = RotateLayer_CVL(w, component.r, name="rot_comp")
+    rot_ctx = get_context(rot_c, ctx.options)
+
+    and_c = AND_CVL(w, name="and_comp")
+    and_ctx = get_context(and_c, ctx.options)
+
+    encode_and(and_c, and_ctx)
+    encode_permute_layer(rot_c, rot_ctx)
+
+    # copy both sub-SATs, ROT[v] (AND[v]) is the copy of variable v
+    # of rot_sat (and_sat)
+    ROT = ctx.model.new_variable(name="ROT")
+    AND = ctx.model.new_variable(name="AND")
+    ctx.model.append(rot_ctx.model, ROT)
+    ctx.model.append(and_ctx.model, AND)
+
+    for i in range(w):
+        rot_in = ROT[rot_ctx.IN[i]]
+        rot_out = ROT[rot_ctx.OUT[i]]
+        and_in = AND[and_ctx.IN[i]]
+        and_in_rot = AND[and_ctx.IN[i + w]]
+        and_out = AND[and_ctx.OUT[i]]
+
+        # branching ctx.model_IN --> (rot_comp.SAT_IN, and_comp.SAT_IN)
+        ctx.model.add_clause((ctx.IN[i], rot_in, -and_in))
+        ctx.model.add_clause((ctx.IN[i], -rot_in, and_in))
+        ctx.model.add_clause((-ctx.IN[i], rot_in, and_in))
+        ctx.model.add_clause((-ctx.IN[i], -rot_in, -and_in))
+
+        # rot_comp.SAT_OUT --> and_comp.SAT_IN
+        ctx.model.add_clause((-rot_out, and_in_rot))
+        ctx.model.add_clause((rot_out, -and_in_rot))
+
+        # and_comp.SAT_OUT --> ctx.model_OUT
+        ctx.model.add_clause((-and_out, ctx.OUT[i]))
+        ctx.model.add_clause((and_out, -ctx.OUT[i]))
+
+    ctx.objective.extend((factor, AND[entry]) for factor, entry in and_ctx.objective)

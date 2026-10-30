@@ -1,11 +1,7 @@
 from functools import cache, partial
 
 #
-from ....component import (
-    C_CVL,
-    XOR_CVL,
-    ModAdd_CVL,
-)
+from ....component import AND_CVL, C_CVL, ROT_AND_CVL, XOR_CVL, ModAdd_CVL
 
 #
 from ...tools import (
@@ -141,3 +137,103 @@ def encode_mod_add(component: ModAdd_CVL, ctx: SATContext) -> None:
         ctx.model.add_clause((-alpha[i + 1], -beta[i + 1], -gamma[i + 1], -PROB[i]))
         ctx.objective.append((scale, PROB[i]))
     # ---------------------------------------------------------------------------
+
+
+# [ ROT_AND_CVL ]--------------------------------------------------- *)
+
+
+def _build_rot_and_rel(component: ROT_AND_CVL) -> tuple[ROT_AND_CVL | tuple]:
+    """nil"""
+
+    from math import gcd
+
+    n = component.word_length
+    r = component.r
+
+    d = gcd(r, n)
+    if d == 1:
+        return component, ()
+
+    small_ra = ROT_AND_CVL(word_length=n // d, r=r // d, name="small_ra")
+    wiring = tuple(tuple(d * j + i for j in range(n // d)) for i in range(d))
+
+    return small_ra, wiring
+
+
+def _encode_ra_gcd_1(small_ra: ROT_AND_CVL, ctx: SATContext) -> None:
+    w = small_ra.word_length
+    R = small_ra.r
+    alpha, beta = ctx.IN, ctx.OUT
+
+    varibits = [ctx.model.var() for _ in range(w)]
+    doublebits = [ctx.model.var() for _ in range(w)]
+    SUM_VAR = [ctx.model.var() for _ in range(w)]
+    ALPHA_ALL_ONES = ctx.model.var()
+
+    # If alpha = (1, ..., 1), set dummy-variable to 1
+    ctx.model.add_clause(tuple([-alpha[i] for i in range(w)] + [ALPHA_ALL_ONES]))
+
+    # NOTE: Forbid alpha = (1, ..., 1)
+    # If the case alpha = (1, ..., 1) should be handled, remove the
+    # constraint below and add the appropriate ones
+    ###########################################
+    ctx.model.add_clause((-ALPHA_ALL_ONES,))  #
+    ###########################################
+    scale = 1 * 10**ctx.options.sat_precision
+    for i in range(w):
+        # definition of varibits
+        ctx.model.add_clause((-alpha[i], varibits[i]))
+        ctx.model.add_clause((-alpha[(i + R) % w], varibits[i]))
+        ctx.model.add_clause((alpha[i], alpha[(i + R) % w], -varibits[i]))
+
+        # definition of doublebits
+        ctx.model.add_clause((alpha[i], -doublebits[i]))  # ( a, -d)
+        ctx.model.add_clause((-alpha[(i + R) % w], -doublebits[i]))  # (-b, -d)
+        ctx.model.add_clause((alpha[(i + 2 * R) % w], -doublebits[i]))  # ( c, -d)
+        # fmt: off
+        ctx.model.add_clause(
+            (-alpha[i], alpha[(i + R) % w], -alpha[(i + 2 * R) % w], doublebits[i]) # (-a, b, -c, d)
+        )
+        # fmt: on
+
+        # constraint that must hold for non-zero prob
+        ctx.model.add_clause((-beta[i], varibits[i]))
+        ctx.model.add_clause((beta[i], -beta[(i + R) % w], -doublebits[i]))
+        ctx.model.add_clause((-beta[i], beta[(i + R) % w], -doublebits[i]))
+
+        # weight = sum(varibits[i] + doublebits[i] for i in range(w))
+        ctx.model.add_clause((varibits[i], doublebits[i], -SUM_VAR[i]))
+        ctx.model.add_clause((varibits[i], -doublebits[i], SUM_VAR[i]))
+        ctx.model.add_clause((-varibits[i], doublebits[i], SUM_VAR[i]))
+        ctx.model.add_clause((-varibits[i], -doublebits[i], -SUM_VAR[i]))
+
+        ctx.objective.append((scale, SUM_VAR[i]))
+
+
+def encode_rot_and(component: ROT_AND_CVL, ctx: SATContext) -> None:
+    from ..core import get_context
+
+    small_ra, wiring = _build_rot_and_rel(component)
+    small_ctx = get_context(small_ra, ctx.options)
+    _encode_ra_gcd_1(small_ra, (small_ctx if wiring else ctx))
+
+
+    for i, wires in enumerate(wiring):
+        # SMALL[v] is the i'th copy of variable v of small_sat
+        SMALL = ctx.model.new_variable(name=f"SMALL{i}")
+        ctx.model.append(small_ctx.model, SMALL)
+
+        # small_ra only has identical output / input lengths
+        for j, k in enumerate(wires):
+            small_in = SMALL[small_ctx.IN[j]]
+            small_out = SMALL[small_ctx.OUT[j]]
+
+            ctx.model.add_clause((ctx.IN[k], -small_in))
+            ctx.model.add_clause((-ctx.IN[k], small_in))
+
+            ctx.model.add_clause((ctx.OUT[k], -small_out))
+            ctx.model.add_clause((-ctx.OUT[k], small_out))
+
+        ctx.objective.extend(
+            (factor, SMALL[entry]) for factor, entry in small_ctx.objective
+        )

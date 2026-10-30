@@ -21,7 +21,7 @@ type MILPContext = EncodingContext[MILP_CVL, MILPVariable, MILPObjectiveTerm, MO
 # [ Default Context Initialisation Functions ]---------------------- *)
 
 
-def get_milp_context(
+def get_context(
     component: Component,
     options: MO.MODEL_OPTIONS,
 ) -> MILPContext:

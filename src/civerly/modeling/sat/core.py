@@ -19,7 +19,7 @@ type SATContext = EncodingContext[SAT_CVL, SATVariable, SATObjectiveTerm, MO.MOD
 # [ Default Context Initialisation Functions ]---------------------- *)
 
 
-def get_sat_context(component: Component, options: MO.MODEL_OPTIONS) -> SATContext:
+def get_context(component: Component, options: MO.MODEL_OPTIONS) -> SATContext:
 
     if options.path is not None:
         fn = options.path / f"{component.name.replace(' ', '_')}.cnf"

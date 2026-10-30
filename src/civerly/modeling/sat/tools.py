@@ -336,13 +336,13 @@ def _encode_sbox_direct(
 def _precompute_one_bit_and(*args):
     from types import SimpleNamespace
 
-    from .core import _AND_SBOX, get_sat_context
+    from .core import _AND_SBOX, get_context
 
     rel = _weighted_transition_rel(*args)
     metrics, posset = _get_weighted_transition_data(rel)
     posset_int = {bits_to_int(transition) for transition in posset}
 
-    ctx = get_sat_context(_AND_SBOX, SimpleNamespace(path=None))
+    ctx = get_context(_AND_SBOX, SimpleNamespace(path=None))
     data = _prepare_weighted_transition_sat(metrics, ctx)
 
     var_cnt = len(data.variables)

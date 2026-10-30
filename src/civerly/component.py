@@ -143,6 +143,32 @@ class Component(ABC):
         r"""Describe this component."""
         return self.name
 
+    def __model(self, model_options, *args, **kwargs):
+        r"""Model this component.
+
+        This method merely relays ``model_options`` to an appropriate
+        subroutine.
+
+        [mtvkn@wlog-working]
+        [REFACTORED]
+
+        """
+
+        from . import modeling
+        from .modeling import milp, sat
+
+        match model_options.optimization:
+            case OPTIMIZATION.MILP:
+                get_context = milp.core.get_context
+            case OPTIMIZATION.SAT:
+                get_context = sat.core.get_context
+
+        start_time = time.perf_counter()
+        ctx = get_context(self, model_options)
+        modeling.core.encode(self, ctx)
+        self._model_time = time.perf_counter() - start_time
+        return ctx.model
+
     def model(self, model_options, *args, **kwargs):
         r"""Model this component.
 
