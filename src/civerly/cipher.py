@@ -78,6 +78,7 @@ class CipherNotValidError(Exception):
 
 
 class Cipher:
+    # how to deal with the __Speacial_Node
     class __Special_Node(Component):
         r"""
         A special "component" representing the input or output of
@@ -101,8 +102,6 @@ class Cipher:
 
             """
             self._cipher_wordsize = cipher_instance._wrd
-            self.sum_arr_milp = []
-            self.sum_arr_sat = []
             self.results = []
             if in_node:
                 self.__name = f"{cipher_instance.name}.IN"
@@ -113,6 +112,10 @@ class Cipher:
                 self.__input_length = cipher_instance.output_length
                 self.__output_length = cipher_instance.output_length
             self.in_node = in_node
+
+            # [mtvkn@wlog-working]
+            #  
+            #  Default encoder for the special node (same as `True` encoder)
 
         def __hash__(self):
             return hash((self.in_node, self.input_length, self.output_length))
@@ -227,7 +230,7 @@ class Cipher:
             """
             return Component.model(self, model_options)
 
-        def _model_milp(self, model_options):
+        def __model_milp(self, model_options):
             r"""
             Generate and return the MILP model for ``self``, which is trivial
             for special nodes.
@@ -242,28 +245,14 @@ class Cipher:
                 ....:   optimization=OPTIMIZATION.MILP,
                 ....:   granularity=GRANULARITY.BITWISE
                 ....: )
-                sage: cipher.IN._model_milp(model_options)
+                sage: cipher.IN.model(model_options)
                 Boolean Program (no objective, 6 variables, 3 constraints)
-                sage: cipher.OUT._model_milp(model_options)
+                sage: cipher.OUT.model(model_options)
                 Boolean Program (no objective, 10 variables, 5 constraints)
 
             """
-            Component._init_model(self, model_options)
-            if model_options.granularity == GRANULARITY.WORDWISE:
-                for i in range(self.input_length // self._cipher_wordsize):
-                    self.milp.add_constraint(
-                        self.milp.VAR_OUT[i] == self.milp.VAR_IN[i]
-                    )
-            elif model_options.granularity == GRANULARITY.BITWISE:
-                for i in range(self.input_length):
-                    self.milp.add_constraint(
-                        self.milp.VAR_OUT[i] == self.milp.VAR_IN[i]
-                    )
-            else:
-                raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-            return self.milp
 
-        def _model_sat(self, model_options):
+        def __model_sat(self, model_options):
             r"""
             Generate and return the SAT model for ``self``, which is trivial
             for special nodes.
@@ -278,22 +267,14 @@ class Cipher:
                 ....:   optimization=OPTIMIZATION.SAT,
                 ....:   granularity=GRANULARITY.BITWISE
                 ....: )
-                sage: model = cipher.IN._model_sat(model_options)
+                sage: model = cipher.IN.model(model_options)
                 sage: (model.nvars(), len(model.clauses()))
                 (6, 6)
-                sage: model = cipher.OUT._model_sat(model_options)
+                sage: model = cipher.OUT.model(model_options)
                 sage: (model.nvars(), len(model.clauses()))
                 (10, 10)
 
             """
-            Component._init_model(self, model_options)
-            if model_options.granularity == GRANULARITY.BITWISE:
-                for i in range(self.input_length):
-                    self.sat.add_clause((-self.SAT_OUT[i], self.SAT_IN[i]))
-                    self.sat.add_clause((self.SAT_OUT[i], -self.SAT_IN[i]))
-                return self.sat
-            else:
-                raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
 
         def _copy_over_dictionaries_recursively(self, prev, model_options):
             return
@@ -1380,10 +1361,23 @@ class Cipher:
                 v: k for k, v in self.dictionaries_sat[i_comp].items()
             }
 
+             
+            # [mtvkn@wlog-working]
+            #
+            # [!] keep an eye on this thing, might fail for cipher components
+            #
+            # [×] -> failed, some components are sub-ciphers;
+            #        removing `sum_arr_*` for ciphers probs. won't
+            #        work for now, we are using getattr()
+            try:
+                objective = comp.objective
+            except AttributeError:
+                objective = comp.sum_arr_sat
+            
             # translate the objective variables
             self.sum_arr_sat += [
                 (factor, self.inv_dictionaries_sat[i_comp][entry])
-                for factor, entry in comp.sum_arr_sat
+                for factor, entry in objective 
             ]
 
         # Connect the SATs with each other

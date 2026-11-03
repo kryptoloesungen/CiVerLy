@@ -22,7 +22,14 @@ Bit = Literal[0, 1]
 
 
 def _get_divide_factor(component: Component, options: MO.MODEL_OPTIONS):
-    return component.wordsize if options.granularity == MO.GRANULARITY.WORDWISE else 1
+    if options.granularity == MO.GRANULARITY.WORDWISE:
+        try:
+            ws = component.wordsize
+        except AttributeError:
+            ws = component._cipher_wordsize
+    else:
+        ws = 1
+    return ws
 
 
 def int_to_bits(integer: int, width: int) -> tuple[int, ...]:

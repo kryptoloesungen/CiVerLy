@@ -29,6 +29,7 @@ from ..strategy import (
     encode_const_xor,  # noqa: F401
     encode_id,  # noqa: F401
     encode_sbox_wordwise,  # noqa: F401
+    encode_special_node,  # noqa: F401
 )
 from ..tools import (
     _build_linear_matrix,

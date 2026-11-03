@@ -110,9 +110,37 @@ class Component(ABC):
         # attribute to keep timing information (in seconds)
         self._model_time = None
 
+        # [mtvkn@wlog-working]
+        # replacing sum_arr_* with just objective and a dummy ctx
+        #
+        # The dummy is required for the properties `.milp` and `.sat` to return
+        # a placeholder if we haven't run the modeling yet and the user invokes
+        # either method
+        #
+        # .model should overwrite it anyway
+        from .modeling.core import EncodingContext
+
+        self.objective = []
+        self.ctx = EncodingContext(
+            model=None, IN=(), OUT=(), options=None, objective=self.objective
+        )
+
     def __call__(self, x):
         r"""Evaluate this component."""
         return self.eval(x)
+
+    # [mtvkn@wlog-working]
+    # we are going with "you will only model for one type of optimisation
+    # at a time" approach. The model / ctx will be replaced each time
+    #
+    # ( the older version could hypothetically have both .milp and .sat computed and stored )
+    @property
+    def milp(self):
+        return self.ctx.model
+
+    @property
+    def sat(self):
+        return self.ctx.model
 
     @property
     def input_length(self):
@@ -168,56 +196,13 @@ class Component(ABC):
                 get_context = sat.core.get_context
 
         start_time = time.perf_counter()
-        ctx = get_context(self, model_options)
-        modeling.core.encode(self, ctx)
+        self.ctx = get_context(self, model_options)
+        modeling.core.encode(self, self.ctx)
         self._model_time = time.perf_counter() - start_time
 
         # store the context and return the model
-        self.ctx = ctx
-        self.sum_arr_sat = self.ctx.objective
-        return ctx.model
-
-    def _model(self, model_options, *args, **kwargs):
-        r"""Model this component.
-
-        This method merely relays ``model_options`` to an appropriate
-        subroutine.
-        """
-        start_time = time.perf_counter()
-        if model_options.optimization == OPTIMIZATION.MILP:
-            model = self._model_milp(model_options)
-            self._model_time = time.perf_counter() - start_time
-            return model
-        elif model_options.optimization == OPTIMIZATION.SAT:
-            model = self._model_sat(model_options)
-            self._model_time = time.perf_counter() - start_time
-            return model
-        else:
-            raise InvalidModelOptionError(model_options.optimization, OPTIMIZATION)
-
-    def _init_model(self, model_options):
-        r"""Initialize empty MILP or SAT model for this component."""
-        if model_options.optimization == OPTIMIZATION.MILP:
-            self.sum_arr_milp = []
-            self.milp = MILP_CVL(maximization=False)
-        elif model_options.optimization == OPTIMIZATION.SAT:
-            self.sum_arr_sat = []
-            if model_options.granularity == GRANULARITY.WORDWISE:
-                raise InvalidModelOptionError(
-                    model_options.granularity,
-                    message="Wordwise modeling is not supported using SAT",
-                )
-            if model_options.path is not None:
-                fn = model_options.path / f"{self.name.replace(' ', '_')}.cnf"
-                self.sat = SAT_CVL(filename=fn)
-            else:
-                self.sat = SAT_CVL()
-            # create the in- and output variables first, so that they occupy
-            # the first indices
-            self.SAT_IN = [self.sat.VAR_IN[i] for i in range(self.input_length)]
-            self.SAT_OUT = [self.sat.VAR_OUT[i] for i in range(self.output_length)]
-        else:
-            raise InvalidModelOptionError(model_options.optimization, OPTIMIZATION)
+        self.objective = self.ctx.objective
+        return self.ctx.model
 
     def _copy_over_dictionaries_recursively(self, prev, model_options):
         return
@@ -343,40 +328,19 @@ class I_CVL(Component):
     def _from_dict(cls, d):
         return cls(d["input_length"], name=d.get("name"))
 
-    def _model_milp(self, model_options):
+    def __model_milp(self, model_options):
         r"""
         Model this component in MILP.
 
         ``I_CVL`` is trivial to model, the input should be equal to the output.
         """
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            divide_by = self.wordsize
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            divide_by = 1
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
 
-        for i in range(self.input_length // divide_by):
-            self.milp.add_constraint(self.milp.VAR_OUT[i] == self.milp.VAR_IN[i])
-        return self.milp
-
-    def _model_sat(self, model_options):
+    def __model_sat(self, model_options):
         r"""
         Model this component in SAT.
 
         ``I_CVL`` is trivial to model, the input should be equal to the output.
         """
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            for i in range(self.input_length):
-                # SATizing equalities:
-                #   (x == y) <=> (x \lor -y) \land (-x \lor y)
-                self.sat.add_clause((self.SAT_OUT[i], -self.SAT_IN[i]))
-                self.sat.add_clause((-self.SAT_OUT[i], self.SAT_IN[i]))
-            return self.sat
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
 
 
 class C_CVL(Component):
@@ -430,40 +394,6 @@ class C_CVL(Component):
     @classmethod
     def _from_dict(cls, d):
         return cls(d["output_length"], d["const"], name=d.get("name"))
-
-    def _model_milp(self, model_options):
-        self._init_model(model_options)
-        # wordsize is set externally in wordbasedcipher.add_subcipher
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            divide_by = self.wordsize
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            divide_by = 1
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            for i in range(self.output_length // divide_by):
-                self.milp.add_constraint(self.milp.VAR_OUT[i] == 0)
-            return self.milp
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # For linear modeling, C_CVL is "don't care"
-            # Therefore, return empty milp
-            return self.milp
-
-    def _model_sat(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-                for i in range(self.output_length):
-                    self.sat.add_clause((-self.SAT_OUT[i],))
-                return self.sat
-            elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-                # For linear modeling, C_CVL is "don't care"
-                for i in range(self.output_length):
-                    self.sat.add_clause((self.SAT_OUT[i], -self.SAT_OUT[i]))
-                return self.sat
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
 
 
 class RK_CVL(C_CVL):
@@ -603,28 +533,6 @@ class ConstXOR_CVL(Component):
     def _from_dict(cls, d):
         return cls(d["output_length"], d["const"], name=d.get("name"))
 
-    def _model_milp(self, model_options):
-        self._init_model(model_options)
-        # wordsize is set externally in wordbasedcipher.add_subcipher
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            divide_by = self.wordsize
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            divide_by = 1
-
-        for i in range(self.input_length // divide_by):
-            self.milp.add_constraint(self.milp.VAR_OUT[i] == self.milp.VAR_IN[i])
-        return self.milp
-
-    def _model_sat(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            for i in range(self.input_length):
-                self.sat.add_clause((self.SAT_OUT[i], -self.SAT_IN[i]))
-                self.sat.add_clause((-self.SAT_OUT[i], self.SAT_IN[i]))
-            return self.sat
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
 
 class RoundkeyXOR_CVL(ConstXOR_CVL):
     r"""
@@ -751,7 +659,7 @@ class XOR_CVL(Component):
     def _from_dict(cls, d):
         return cls(d["word_length"], name=d.get("name"))
 
-    def _model_milp(self, model_options):
+    def __model_milp(self, model_options):
         """
         Models the XOR of two words by creating a MILP/SAT model of the
         feasibility region for the differential/linear transitions.
@@ -764,91 +672,8 @@ class XOR_CVL(Component):
 
         OUTPUT: A MILP/SAT model
         """
-        self._init_model(model_options)
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            # Differences of the two inputs a, b and the output c need to
-            # sum to zero. This is modeled as
-            # -a + b + c >= 0
-            #  a - b + c >= 0
-            #  a + b - c >= 0
-            # -a - b - c >= -2 (only for bitwise granularity)
-            # where the last constraint excludes the case 1 = a = b = c
-            # in the bitwise setting
-            if model_options.granularity == GRANULARITY.BITWISE:
-                for i in range(self.word_length):
-                    self.milp.add_constraint(
-                        -self.milp.VAR_IN[i]
-                        + self.milp.VAR_IN[i + self.word_length]
-                        + self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    self.milp.add_constraint(
-                        self.milp.VAR_IN[i]
-                        - self.milp.VAR_IN[i + self.word_length]
-                        + self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    self.milp.add_constraint(
-                        self.milp.VAR_IN[i]
-                        + self.milp.VAR_IN[i + self.word_length]
-                        - self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    self.milp.add_constraint(
-                        -self.milp.VAR_IN[i]
-                        - self.milp.VAR_IN[i + self.word_length]
-                        - self.milp.VAR_OUT[i]
-                        >= -2
-                    )
-                return self.milp
-            if model_options.granularity == GRANULARITY.WORDWISE:
-                # wordsize is set externally in wordbasedcipher.add_subcipher
-                # and should NOT be confused with self.word_length
-                for i in range(self.word_length // self.wordsize):
-                    self.milp.add_constraint(
-                        -self.milp.VAR_IN[i]
-                        + self.milp.VAR_IN[i + self.word_length // self.wordsize]
-                        + self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    self.milp.add_constraint(
-                        self.milp.VAR_IN[i]
-                        - self.milp.VAR_IN[i + self.word_length // self.wordsize]
-                        + self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    self.milp.add_constraint(
-                        self.milp.VAR_IN[i]
-                        + self.milp.VAR_IN[i + self.word_length // self.wordsize]
-                        - self.milp.VAR_OUT[i]
-                        >= 0
-                    )
-                    # Skip fourth constraint as we are working with activity patterns instead of values
-                return self.milp
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-        if model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # Masks for the two inputs and the output need to be equal
 
-            # wordsize is set externally in wordbasedcipher.add_subcipher
-            if model_options.granularity == GRANULARITY.WORDWISE:
-                divide_by = self.wordsize
-            elif model_options.granularity == GRANULARITY.BITWISE:
-                divide_by = 1
-            else:
-                raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-            for i in range(self.word_length // divide_by):
-                # Masks for both inputs should be identical
-                self.milp.add_constraint(
-                    self.milp.VAR_IN[i]
-                    == self.milp.VAR_IN[i + self.word_length // divide_by]
-                )
-                # Output masks should also be the same
-                self.milp.add_constraint(self.milp.VAR_IN[i] == self.milp.VAR_OUT[i])
-            return self.milp
-        raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-    def _model_sat(self, model_options):
+    def __model_sat(self, model_options):
         """
         Models the XOR of two words by creating a MILP/SAT model of the
         feasibility region for the differential/linear transitions.
@@ -862,36 +687,6 @@ class XOR_CVL(Component):
 
         OUTPUT: A MILP/SAT model
         """
-        self._init_model(model_options)
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            n = self.word_length
-
-            alpha = [self.SAT_IN[i] for i in range(n)]
-            beta = [self.SAT_IN[i + n] for i in range(n)]
-            gamma = [self.SAT_OUT[i] for i in range(n)]
-
-            for i in range(n):
-                self.sat.add_clause((alpha[i], beta[i], -gamma[i]))
-                self.sat.add_clause((alpha[i], -beta[i], gamma[i]))
-                self.sat.add_clause((-alpha[i], beta[i], gamma[i]))
-                self.sat.add_clause((-alpha[i], -beta[i], -gamma[i]))
-
-            return self.sat
-
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            n = self.word_length
-
-            alpha = [self.SAT_IN[i] for i in range(n)]
-            beta = [self.SAT_IN[i + n] for i in range(n)]
-            gamma = [self.SAT_OUT[i] for i in range(n)]
-
-            for i in range(n):
-                self.sat.add_clause((-alpha[i], beta[i]))
-                self.sat.add_clause((alpha[i], -beta[i]))
-                self.sat.add_clause((-alpha[i], gamma[i]))
-                self.sat.add_clause((alpha[i], -gamma[i]))
-
-            return self.sat
 
 
 class ModAdd_CVL(Component):
@@ -955,7 +750,7 @@ class ModAdd_CVL(Component):
             model_options.optimization, message="ModAdd_CVL is not supported in MILP"
         )
 
-    def _model_sat(self, model_options):
+    def __model_sat(self, model_options):
         r"""
         Implementing the method from 'Nicky Mouha and Bart Preneel:
         Towards Finding Optimal Differential Characteristics for ARX:
@@ -971,204 +766,6 @@ class ModAdd_CVL(Component):
         h^\ast(\overline{eq(\alpha, \beta, \gamma)})`
 
         """
-        self._init_model(model_options)
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            n = self.word_length
-
-            alpha = [self.SAT_IN[i] for i in range(n)]
-            beta = [self.SAT_IN[i + n] for i in range(n)]
-            gamma = [self.SAT_OUT[i] for i in range(n)]
-
-            # NOTE that alpha[n-1] is LSB and alpha[0] is MSB
-            # Clauses for ModAdd (excluding LSB)
-            for i in range(n - 1):
-                self.sat.add_clause(
-                    (
-                        alpha[i],
-                        beta[i],
-                        -gamma[i],
-                        alpha[i + 1],
-                        beta[i + 1],
-                        gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        alpha[i],
-                        -beta[i],
-                        gamma[i],
-                        alpha[i + 1],
-                        beta[i + 1],
-                        gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        -alpha[i],
-                        beta[i],
-                        gamma[i],
-                        alpha[i + 1],
-                        beta[i + 1],
-                        gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        -alpha[i],
-                        -beta[i],
-                        -gamma[i],
-                        alpha[i + 1],
-                        beta[i + 1],
-                        gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        alpha[i],
-                        beta[i],
-                        gamma[i],
-                        -alpha[i + 1],
-                        -beta[i + 1],
-                        -gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        alpha[i],
-                        -beta[i],
-                        -gamma[i],
-                        -alpha[i + 1],
-                        -beta[i + 1],
-                        -gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        -alpha[i],
-                        beta[i],
-                        -gamma[i],
-                        -alpha[i + 1],
-                        -beta[i + 1],
-                        -gamma[i + 1],
-                    )
-                )
-                self.sat.add_clause(
-                    (
-                        -alpha[i],
-                        -beta[i],
-                        gamma[i],
-                        -alpha[i + 1],
-                        -beta[i + 1],
-                        -gamma[i + 1],
-                    )
-                )
-
-            self.sat.add_clause((alpha[n - 1], beta[n - 1], -gamma[n - 1]))
-            self.sat.add_clause((alpha[n - 1], -beta[n - 1], gamma[n - 1]))
-            self.sat.add_clause((-alpha[n - 1], beta[n - 1], gamma[n - 1]))
-            self.sat.add_clause((-alpha[n - 1], -beta[n - 1], -gamma[n - 1]))
-
-            PROB = [self.sat.var() for _ in range(n - 1)]
-
-            # encode probability
-            # ---------------------------------------------------------------------------
-            for i in range(n - 1):
-                self.sat.add_clause((-alpha[i + 1], gamma[i + 1], PROB[i]))
-                self.sat.add_clause((beta[i + 1], -gamma[i + 1], PROB[i]))
-                self.sat.add_clause((alpha[i + 1], -beta[i + 1], PROB[i]))
-                self.sat.add_clause((alpha[i + 1], beta[i + 1], gamma[i + 1], -PROB[i]))
-                self.sat.add_clause(
-                    (-alpha[i + 1], -beta[i + 1], -gamma[i + 1], -PROB[i])
-                )
-
-                self.sum_arr_sat += [(1 * 10**model_options.sat_precision, PROB[i])]
-            # ---------------------------------------------------------------------------
-
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            n = self.word_length
-
-            alpha = [self.SAT_IN[i] for i in range(n)]
-            beta = [self.SAT_IN[i + n] for i in range(n)]
-            gamma = [self.SAT_OUT[i] for i in range(n)]
-            PROB = [self.sat.var() for _ in range(n)]
-
-            # PROB[0] == 0
-            self.sat.add_clause((-PROB[0],))
-
-            # alpha[0] + beta[0] + gamma[0] + PROB[1] == 0
-            self.sat.add_clause((alpha[0], beta[0], gamma[0], -PROB[1]))
-            self.sat.add_clause((alpha[0], beta[0], -gamma[0], PROB[1]))
-            self.sat.add_clause((alpha[0], -beta[0], gamma[0], PROB[1]))
-            self.sat.add_clause((-alpha[0], beta[0], gamma[0], PROB[1]))
-            self.sat.add_clause((alpha[0], -beta[0], -gamma[0], -PROB[1]))
-            self.sat.add_clause((-alpha[0], beta[0], -gamma[0], -PROB[1]))
-            self.sat.add_clause((-alpha[0], -beta[0], gamma[0], -PROB[1]))
-            self.sat.add_clause((-alpha[0], -beta[0], -gamma[0], PROB[1]))
-
-            # alpha[j+1] + beta[j+1] + gamma[j+1] + PROB[j+1] + PROB[j+2] == 0
-            # for j in range(0, n-2)
-            for j in range(1, n - 1):
-                # From LinearLayer_CVL:
-                self.sat.add_clause(
-                    (alpha[j], beta[j], gamma[j], PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], beta[j], gamma[j], -PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], beta[j], -gamma[j], PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], -beta[j], gamma[j], PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], beta[j], gamma[j], PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], beta[j], -gamma[j], -PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], -beta[j], gamma[j], -PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], -beta[j], -gamma[j], PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (alpha[j], -beta[j], -gamma[j], -PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], beta[j], gamma[j], -PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], beta[j], -gamma[j], PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], beta[j], -gamma[j], -PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], -beta[j], gamma[j], PROB[j], -PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], -beta[j], gamma[j], -PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], -beta[j], -gamma[j], PROB[j], PROB[j + 1])
-                )
-                self.sat.add_clause(
-                    (-alpha[j], -beta[j], -gamma[j], -PROB[j], -PROB[j + 1])
-                )
-
-            for i in range(n):
-                self.sat.add_clause((alpha[i], -gamma[i], PROB[i]))
-                self.sat.add_clause((-alpha[i], gamma[i], PROB[i]))
-                self.sat.add_clause((beta[i], -gamma[i], PROB[i]))
-                self.sat.add_clause((-beta[i], gamma[i], PROB[i]))
-
-                self.sum_arr_sat += [(10**model_options.sat_precision, PROB[i])]
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        return self.sat
 
 
 class AND_CVL(Component):
@@ -1227,12 +824,7 @@ class AND_CVL(Component):
     def word_length(self):
         return self.__word_length
 
-    def _model_milp(self, model_options):
-        raise InvalidModelOptionError(
-            model_options.optimization, message="AND_CVL is not supported in MILP"
-        )
-
-    def _model_sat(self, model_options):
+    def __model_sat(self, model_options):
         r"""
         Treat the ``AND_CVL`` component as ``word_length`` many SBoxes with
         2 input bits and 1 output bit. In most cases this is a wrong
@@ -1274,59 +866,6 @@ class AND_CVL(Component):
 
 
         """
-
-        self._init_model(model_options)
-
-        # S(0, 0) = 0, S(0, 1) = 0, S(1, 0) = 0, S(1, 1) = 1
-        and_sbox = SBox_CVL(SBox([0, 0, 0, 1]))
-
-        # SBox(2 -> 1)
-        assert and_sbox.input_length + and_sbox.output_length == 3
-        one_bit_sbox_sat = and_sbox._model_sat(model_options)
-
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            ddt = and_sbox.S.difference_distribution_table()
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # use LAT instead of DDT. The naming is not right here,
-            # but it doesn't change the functionality
-            ddt = [
-                [abs(int(entry * len(and_sbox.S))) for entry in row]
-                for row in and_sbox.S.linear_approximation_table("correlation")
-            ]
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        # Contains the possible entries of ddt.
-        set_ddt = sorted({d for dr in ddt for d in dr if d > 0})
-
-        PROB = [self.sat.var() for _ in range(len(set_ddt) * self.word_length)]
-
-        for i in range(self.word_length):
-            # combine left and right inputs and output of i'th and SBox
-            VAR = [
-                self.SAT_IN[i],
-                self.SAT_IN[i + self.word_length],
-                self.SAT_OUT[i],
-                *PROB[i * len(set_ddt) : (i + 1) * len(set_ddt)],
-            ]
-
-            for clause in one_bit_sbox_sat.clauses():
-                new_clause = translate_sat_clause(VAR, clause[0])
-                if new_clause not in [cl[0] for cl in self.sat.clauses()]:
-                    self.sat.add_clause(new_clause)
-
-        self.sum_arr_sat += [
-            (
-                -int(
-                    10**model_options.sat_precision
-                    * log2(set_ddt[i % len(set_ddt)] / ddt[0][0])
-                ),
-                PROBi,
-            )
-            for i, PROBi in enumerate(PROB)
-        ]
-
-        return self.sat
 
 
 class LinearLayer_CVL(Component):
@@ -1468,27 +1007,6 @@ class LinearLayer_CVL(Component):
             binary_matrix=self.binary_matrix.inverse(), name=self.name
         )
 
-    def _model_milp(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            return self._milp_wordwise(model_options)
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            return self._milp_bitwise(model_options)
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-    def _model_sat(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            return self._sat_bitwise(model_options)
-        elif model_options.granularity == GRANULARITY.WORDWISE:
-            raise InvalidModelOptionError(
-                model_options.granularity,
-                message="SAT-modeling does not support a wordwise granularity.",
-            )
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
     def _milp_bitwise(self, model_options):
         r"""
         Bitwise LinearLayer modeling, by modeling each XOR. Using one of the
@@ -1514,77 +1032,6 @@ class LinearLayer_CVL(Component):
             large and dense linear layers.
         """
 
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            binmatrix = self.binary_matrix
-            VAR_IN = self.milp.VAR_IN
-            VAR_OUT = self.milp.VAR_OUT
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # in linear cryptanalysis, transpose the matrix
-            # and switch roles of input and output ( = "invert matrix")
-            binmatrix = self.binary_matrix.transpose()
-            VAR_IN = self.milp.VAR_OUT
-            VAR_OUT = self.milp.VAR_IN
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        array_of_xorsums = []
-        for row in binmatrix:
-            xorsum = [i for i, e in enumerate(row) if e > 0]
-            array_of_xorsums.append(tuple(xorsum))
-
-        # Determine any missing inputs and add them into the dictionary
-        # and set them to zero
-        for i in range(binmatrix.ncols()):
-            if all(i not in xorsum for xorsum in array_of_xorsums):
-                self.milp.add_constraint(VAR_IN[i] == 0)
-
-        if model_options.linear_layer_modeling == LINEAR_LAYER_MODELING.MORE_DUMMIES:
-            MILP_DUMMY = self.milp.new_variable(name="MILP_DUMMY", binary=True)
-            dummy_offset = 0
-            for i, tup in enumerate(array_of_xorsums):
-                ell = ceil(log2(len(tup) + 1))
-                int_sum = sum([VAR_IN[t] for t in tup]) + VAR_OUT[i]
-                binary_rep = sum(
-                    [(1 << (i + 1)) * MILP_DUMMY[dummy_offset + i] for i in range(ell)]
-                )
-                dummy_offset += ell
-                self.milp.add_constraint(int_sum == binary_rep)
-        elif model_options.linear_layer_modeling == LINEAR_LAYER_MODELING.CONVEX_HULL:
-            for i, tup in enumerate(array_of_xorsums):
-                # set of possible transitions: all transitions with even
-                # hammingweight (x_1 + x_2 + x_3 = y_1, then 4).
-                posset = [
-                    vector(ZZ, int_to_vec(j, len(tup) + 1))
-                    for j in range(1 << (len(tup) + 1))
-                    if hw(j) % 2 == 0
-                ]
-                convex_hull = Polyhedron(vertices=posset)
-
-                constrs = convex_hull.inequalities() + convex_hull.equations()
-                for constr in constrs:
-                    assert all(self.input_length > u for u in (max(tup), i))
-
-                    # sub_constr : substituted constraints (with
-                    # the appropriate variables)
-                    sub_constr = (
-                        constr[0]
-                        + sum(
-                            constr[ind + 1] * VAR_IN[tup[ind]]
-                            for ind in range(len(constr) - 2)
-                        )
-                        + constr[-1] * VAR_OUT[i]
-                    )
-                    if constr.is_inequality():
-                        self.milp.add_constraint(sub_constr >= 0)
-                    elif constr.is_equation():
-                        self.milp.add_constraint(sub_constr == 0)
-        else:
-            raise InvalidModelOptionError(
-                model_options.linear_layer_modeling, LINEAR_LAYER_MODELING
-            )
-
-        return self.milp
-
     def _milp_wordwise(self, model_options):
         r"""
         Implementing ``Generalized Word-wise MILP modeling`` technique and
@@ -1598,146 +1045,6 @@ class LinearLayer_CVL(Component):
         OUTPUT: An object ``MILP_CVL``, describing ``self``
         as a MILP.
         """
-
-        if (
-            model_options.linear_layer_modeling
-            == LINEAR_LAYER_MODELING.GENERALIZED_WORDWISE
-        ):
-            posset = []  # possible set of transitions
-            dimensions = []  # kernel-dimensions of each entry
-            # wordsize is set externally in wordbasedcipher.add_subcipher
-
-            vec_len_in = self.binary_matrix.ncols() // self.wordsize
-            vec_len_out = self.binary_matrix.nrows() // self.wordsize
-            # all-zero and all-ones vecs for lookup below
-            all_vecs = ([0] * self.wordsize, [1] * self.wordsize)
-            # Go over all input patterns
-            for i in range(1 << vec_len_in):
-                i_wordarr = [int(d) for d in f"{i:0{vec_len_in}b}"]
-                i_binarr = []
-                for j in i_wordarr:
-                    i_binarr += all_vecs[j]
-
-                # Go over all output patterns
-                for o in range(1 << vec_len_out):
-                    o_wordarr = [int(d) for d in f"{o:0{vec_len_out}b}"]
-                    o_binarr = []
-                    for j in o_wordarr:
-                        o_binarr += all_vecs[j]
-
-                    i_zero_inds = [
-                        pos for pos in range(len(i_binarr)) if i_binarr[pos] == 0
-                    ]
-                    o_zero_inds = [
-                        pos for pos in range(len(o_binarr)) if o_binarr[pos] == 0
-                    ]
-
-                    # matrix_to_be_solved is a submatrix of the linear layer,
-                    # together with additional rows restricting the
-                    # corresponding inputs to be zero
-                    if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-                        matrix_to_be_solved = [
-                            self.binary_matrix[j]
-                            for j in range(self.binary_matrix.nrows())
-                            if j in o_zero_inds
-                        ]
-                    elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-                        matrix_to_be_solved = [
-                            self.binary_matrix.inverse().transpose()[j]
-                            for j in range(self.binary_matrix.nrows())
-                            if j in o_zero_inds
-                        ]
-                    else:
-                        raise InvalidModelOptionError(
-                            model_options.cryptanalysis, CRYPTANALYSIS
-                        )
-
-                    # Append the additional rows forcing the corresponding
-                    # input to be zero
-                    for zero_index in i_zero_inds:
-                        new_row = [0 for _ in range(self.binary_matrix.ncols())]
-                        new_row[zero_index] = 1
-                        matrix_to_be_solved.append(new_row)
-
-                    vec_len_both = vec_len_in + vec_len_out
-                    # Two special cases: [0,...,0], [1,...,1] are recognized
-                    # as impossible (since the matrix is trivial then)
-                    exceptions = ([0] * (vec_len_both), [1] * (vec_len_both))
-                    is_exc = i_wordarr + o_wordarr in exceptions
-
-                    current_dimension = (
-                        matrix(GF(2), matrix_to_be_solved).right_kernel().dimension()
-                    )
-                    dimensions.append(current_dimension)
-
-                    # wordsize is set externally in
-                    # wordbasedcipher.add_subcipher
-                    predecessors = list_of_predecessor_vector_indices(
-                        vector(GF(2), i_wordarr + o_wordarr), vec_len_both
-                    )
-                    # predecessors contains
-                    # {u | u \prec (i_wordarr + o_wordarr)},
-                    # with u \prec v <=> u_i \leq v_i \forall i
-
-                    # Only a possible transition if the
-                    # solution-space is **larger** than before
-                    if (
-                        current_dimension > 0
-                        and all(
-                            current_dimension > dimensions[index_dim]
-                            for index_dim in predecessors
-                        )
-                    ) or is_exc:
-                        posset.append(i_wordarr + o_wordarr)
-            # --------------------------------------------------------------- #
-
-            reduction_algorithm_ST17(self, posset, model_options)
-
-        elif model_options.linear_layer_modeling == LINEAR_LAYER_MODELING.BRANCH_NUMBER:
-            if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-                bn = self.branch_number_differential
-            elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-                bn = self.branch_number_linear
-            else:
-                raise InvalidModelOptionError(
-                    model_options.cryptanalysis, CRYPTANALYSIS
-                )
-
-            if bn is None:
-                raise ValueError(
-                    "No branch number specified, specify it when "
-                    "initializing the LinearLayer_CVL component."
-                )
-
-            ACTIVE = self.milp.new_variable(binary=True, name="ACTIVE")
-
-            # wordsize is set externally in wordbasedcipher.add_subcipher
-            words_in = self.input_length // self.wordsize
-            words_out = self.output_length // self.wordsize
-            self.milp.add_constraint(
-                sum([self.milp.VAR_IN[j] for j in range(words_in)])
-                + sum([self.milp.VAR_OUT[j] for j in range(words_out)])
-                >= bn * ACTIVE[0]
-            )
-
-            # If one of the columns words is active, MixColumns will be active
-            for j in range(words_in):
-                self.milp.add_constraint(ACTIVE[0] >= self.milp.VAR_IN[j])
-            for j in range(words_out):
-                self.milp.add_constraint(ACTIVE[0] >= self.milp.VAR_OUT[j])
-
-            self.milp.add_constraint(
-                ACTIVE[0] <= sum(self.milp.VAR_IN[j] for j in range(words_in))
-            )
-            self.milp.add_constraint(
-                ACTIVE[0] <= sum(self.milp.VAR_OUT[j] for j in range(words_out))
-            )
-
-        else:
-            raise InvalidModelOptionError(
-                model_options.linear_layer_modeling, LINEAR_LAYER_MODELING
-            )
-        return self.milp
 
     def _sat_bitwise(self, model_options):
         r"""
@@ -1798,84 +1105,6 @@ class LinearLayer_CVL(Component):
             48 variables and 110 clauses were written to '...'
             0
         """
-
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            mat = self.binary_matrix
-            SAT_IN = self.SAT_IN
-            SAT_OUT = self.SAT_OUT
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            mat = self.binary_matrix.transpose()
-            SAT_IN = self.SAT_OUT
-            SAT_OUT = self.SAT_IN
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        if model_options.linear_layer_modeling == LINEAR_LAYER_MODELING.EXCLUDE_ODD:
-            for row_ind, row in enumerate(mat):
-                active_entries = [i for i, e in enumerate(row) if e == 1]
-                odd_hw_arr = []
-                k = len(active_entries)
-                # get all tuples with odd hamming weight
-                for hamm in range(0, k + 1, 2):
-                    odd_hw_arr += hw_tau(k + 1, hamm + 1)
-
-                VAR = [SAT_IN[active_entries[i]] for i in range(k)] + [SAT_OUT[row_ind]]
-                for a in odd_hw_arr:
-                    a_clause = (
-                        (-1) ** int(e) * (i + 1) for i, e in enumerate(f"{a:0{k + 1}b}")
-                    )
-                    tup = translate_sat_clause(VAR, a_clause)
-                    self.sat.add_clause(tup)
-        elif model_options.linear_layer_modeling == LINEAR_LAYER_MODELING.MORE_DUMMIES:
-            # model each k-XOR as a sequence (k-1) of 2-XORs
-            for row_ind, row in enumerate(mat):
-                active_entries = [i for i, e in enumerate(row) if e == 1]
-                if len(active_entries) == 0:
-                    self.sat.add_clause((-SAT_OUT[row_ind],))
-                elif len(active_entries) == 1:
-                    self.sat.add_clause(
-                        (
-                            -SAT_IN[active_entries[0]],
-                            SAT_OUT[row_ind],
-                        )
-                    )
-                    self.sat.add_clause(
-                        (
-                            SAT_IN[active_entries[0]],
-                            -SAT_OUT[row_ind],
-                        )
-                    )
-                else:
-                    xor_model = XOR_CVL(1, name="xor")._model_sat(
-                        model_options=model_options
-                    )
-
-                    current_node = SAT_IN[active_entries[0]]
-                    for i in range(1, len(active_entries) - 1):
-                        # xor current_node with active_entries[i]
-                        alpha = current_node
-                        beta = SAT_IN[active_entries[i]]
-                        gamma = self.sat.var()
-                        for clause in xor_model.clauses():
-                            self.sat.add_clause(
-                                translate_sat_clause([alpha, beta, gamma], clause[0])
-                            )
-                            current_node = gamma
-
-                    alpha = current_node
-                    beta = SAT_IN[active_entries[-1]]
-                    gamma = SAT_OUT[row_ind]
-                    for clause in xor_model.clauses():
-                        self.sat.add_clause(
-                            translate_sat_clause([alpha, beta, gamma], clause[0])
-                        )
-
-        else:
-            raise InvalidModelOptionError(
-                model_options.linear_layer_modeling, LINEAR_LAYER_MODELING
-            )
-
-        return self.sat
 
 
 class PermuteLayer_CVL(LinearLayer_CVL):
@@ -1978,30 +1207,7 @@ class PermuteLayer_CVL(LinearLayer_CVL):
             name=self.name,
         )
 
-    def _model_milp(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            # wordsize is set externally in wordbasedcipher.add_subcipher
-            if self.word_coarseness == self.wordsize:
-                for i in range(self.input_length // self.wordsize):
-                    self.milp.add_constraint(
-                        self.milp.VAR_OUT[self.perm[i]] == self.milp.VAR_IN[i]
-                    )
-                return self.milp
-            else:
-                return super()._model_milp(model_options)
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            for i in range(self.input_length // self.word_coarseness):
-                for j in range(self.word_coarseness):
-                    self.milp.add_constraint(
-                        self.milp.VAR_OUT[self.word_coarseness * self.perm[i] + j]
-                        == self.milp.VAR_IN[self.word_coarseness * i + j]
-                    )
-            return self.milp
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-    def _model_sat(self, model_options):
+    def __model_sat(self, model_options):
         r"""
         Generate the model for ``self``.
 
@@ -2033,28 +1239,6 @@ class PermuteLayer_CVL(LinearLayer_CVL):
             (16, 16)
 
         """
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            for i in range(self.input_length // self.word_coarseness):
-                for j in range(self.word_coarseness):
-                    self.sat.add_clause(
-                        (
-                            self.SAT_OUT[self.word_coarseness * self.perm[i] + j],
-                            -self.SAT_IN[self.word_coarseness * i + j],
-                        )
-                    )
-                    self.sat.add_clause(
-                        (
-                            -self.SAT_OUT[self.word_coarseness * self.perm[i] + j],
-                            self.SAT_IN[self.word_coarseness * i + j],
-                        )
-                    )
-            return self.sat
-        else:
-            raise InvalidModelOptionError(
-                model_options.granularity,
-                message="Wordwise modeling is not supported using SAT.",
-            )
 
 
 class RotateLayer_CVL(PermuteLayer_CVL):
@@ -2212,33 +1396,7 @@ class SBox_CVL(Component):
     def _from_dict(cls, d):
         return cls(SBox(d["S"]), name=d.get("name"))
 
-    def _model_milp(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.WORDWISE:
-            # wordsize is set externally in wordbasedcipher.add_subcipher
-            for i in range(self.input_length // self.wordsize):
-                self.milp.add_constraint(self.milp.VAR_OUT[i] == self.milp.VAR_IN[i])
-                # self.sum_arr_milp += [(-1, f"IN[{i}]")]
-                self.sum_arr_milp += [(-1, self.milp.vars["IN"].get_index(i))]
-            return self.milp
-        elif model_options.granularity == GRANULARITY.BITWISE:
-            return self._milp_bitwise(model_options)
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-    def _model_sat(self, model_options):
-        self._init_model(model_options)
-        if model_options.granularity == GRANULARITY.BITWISE:
-            return self._sat_bitwise(model_options)
-        elif model_options.granularity == GRANULARITY.WORDWISE:
-            raise InvalidModelOptionError(
-                model_options.granularity,
-                message="Wordwise modeling is not supported using SAT.",
-            )
-        else:
-            raise InvalidModelOptionError(model_options.granularity, GRANULARITY)
-
-    def _milp_bitwise(self, model_options):
+    def __milp_bitwise(self, model_options):
         r"""
         Bitwise SBox-Modeling is done by utilizing convex-hull based methods
         described in:
@@ -2342,262 +1500,8 @@ class SBox_CVL(Component):
                 8
                 True
         """
-        solver = model_options.milp_solver
 
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            ddt = self.S.difference_distribution_table()
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # use LAT instead of DDT. The naming is not right here,
-            # but it doesn't change the functionality
-            ddt = matrix(
-                [
-                    [abs(int(entry * len(self.S))) for entry in row]
-                    for row in self.S.linear_approximation_table("correlation")
-                ]
-            )
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        # Contains the possible entries of ddt.
-        set_ddt = sorted({d for dr in ddt for d in dr if d > 0})
-
-        PROB = self.milp.new_variable(name="PROB", binary=True)
-
-        if model_options.sbox_modeling == SBOX_MODELING.DISTORTED_BALL:
-            # Apply the method by Boura and Coggia. First, we compute a set of
-            # inequations modeling the s-box transitions. As this test will be
-            # quite large, we apply a reduction afterward to minimize the
-            # number of equations used for the final model of the s-box.
-
-            # Path to file for caching the original set of inequations
-            s_file_name = "".join([f"{s_entry:x}" for s_entry in self.S])
-            s_file_ineq = model_options.path / (s_file_name + ".ineq.json")
-            # Load inequations if we computed them already
-            if s_file_ineq.exists():
-                with s_file_ineq.open() as ineq_file:
-                    inequations_for_prob = json.load(ineq_file)
-            else:  # Create inequations for s-box transitions
-                # Originally, this method does not take the probability
-                # of an s-box transition into account. Hence, the easiest way
-                # to do so is the iterate for every non-zero probability
-                # within the DDT and merge the resulting models while keeping
-                # track of the probability.
-                inequations_for_prob = {}
-                for prob in set_ddt:
-                    if prob == 0:
-                        continue
-                    # prob needs to be a string to comply with json format
-                    inequations_for_prob[str(prob)] = distorted_balls.get_inequations(
-                        ddt, prob
-                    )
-                # Cache inequations
-                with s_file_ineq.open("w") as ineq_file:
-                    json.dump(inequations_for_prob, ineq_file)
-
-            # Compute all points that do not have a given probability.
-            impossible_points_for_prob = {prob: [] for prob in inequations_for_prob}
-            for a in range(1 << self.input_length):
-                for b in range(1 << self.output_length):
-                    for prob in impossible_points_for_prob:
-                        if ddt[a][b] != int(prob):
-                            impossible_points_for_prob[prob].append((a, b))
-
-            def removes(inequation, point):
-                r"""
-                Checks if inequation removes point
-                :param inequation: List of coefficients representing an
-                  inequation
-                :param point: point of the form (in,out)
-                :return: Whether inequation removes point
-                """
-                assert len(inequation) == self.input_length + self.output_length + 1, (
-                    "ERROR: Length of inequation does not match "
-                    f"(expected {self.input_length + self.output_length + 1}, "
-                    f"got {len(inequation)})"
-                )
-                # Build left-hand side using coefficients given in inequation
-                lhs = 0
-                for i in range(self.input_length):
-                    # the 0-th bit is the msb
-                    lhs += ((point[0] >> i) & 1) * inequation[self.input_length - i - 1]
-                for i in range(self.output_length):
-                    # the 0-th bit is the msb
-                    lhs += ((point[1] >> i) & 1) * inequation[
-                        self.input_length + self.output_length - i - 1
-                    ]
-                # Compare with right-hand size
-                return lhs < inequation[-1]
-
-            reduction_solution = {}
-            for prob, impossible_points in impossible_points_for_prob.items():
-                s_file_mps = model_options.path / f"{s_file_name}.p{prob}.mps"
-
-                # Generate the reduction-MILP and write into an .mps file.
-                # We add equations to make sure that each impossible point is
-                # removed by at least one equation. Here, impossible means
-                # that the probability does not match the desired one.
-                # The solver handles the "solution already on disk" cache
-                # check internally and (for an external solver) aborts via
-                # :class:`ExternalSolveRequiredError` when the user must solve.
-                milp_to_minimize_milp = MILP_CVL(maximization=False)  # Reduction MILP
-                Z = milp_to_minimize_milp.new_variable(name="Z", binary=True)
-                for point in impossible_points:
-                    # Add a reduction inequation ensuring that each
-                    # impossible point is removed by at least one
-                    # inequation
-                    milp_to_minimize_milp.add_constraint(
-                        sum(
-                            [
-                                Z[ineq_index]
-                                for ineq_index, inequation in enumerate(
-                                    inequations_for_prob[prob]
-                                )
-                                if removes(inequation, point)
-                            ]
-                        )
-                        >= 1
-                    )
-
-                milp_to_minimize_milp.set_objective(sum(Z))
-                with suppress_output():  # to avoid doctest failure
-                    milp_to_minimize_milp.write(s_file_mps)
-                reduction_solution[prob] = solver.solve(s_file_mps)["assignment"]
-
-            selected_inequations = {prob: [] for prob in reduction_solution}
-            for prob, results in reduction_solution.items():
-                assert "Z" in results and len(results) == 1, (
-                    "ERROR: Unexpected variables in results. "
-                    f"Found {results.keys()}, expected 'Z'"
-                )
-                for ineq_index, use in results["Z"].items():
-                    if use:  # if Z[ineq_index] was determined to be 1
-                        selected_inequations[prob].append(
-                            inequations_for_prob[prob][ineq_index]
-                        )
-
-            for prob_str, sel_ineq in selected_inequations.items():
-                prob_index = set_ddt.index(int(prob_str))
-                for inequation in sel_ineq:
-                    lhs = 0
-                    for i in range(self.input_length):
-                        lhs += self.milp.VAR_IN[i] * inequation[i]
-                    for i in range(self.output_length):
-                        lhs += self.milp.VAR_OUT[i] * inequation[self.input_length + i]
-                    non_zero_coefficients = sum([i != 0 for i in inequation])
-                    # To incorporate the probability we subtract
-                    # non_zero_coefficients*128 from the right-hand side and
-                    # add it to the left-hand side if the probability variable
-                    # is set. This is motivated by the fact that the
-                    # coefficients are int8 values in the C++ code and the
-                    # equation will therefore always be fulfilled if the
-                    # probability variable is zero, and it will match the
-                    # original inequation otherwise.
-                    lhs -= (
-                        PROB[prob_index] * non_zero_coefficients * 128
-                    )  # probability encoding bits
-                    self.milp.add_constraint(
-                        lhs >= inequation[-1] - non_zero_coefficients * 128
-                    )
-
-            # Add a constraint that at least one probability
-            # variable needs to be one
-            self.milp.add_constraint(sum(PROB) >= 1)
-
-        else:
-            posset = []
-            for i in range(1 << self.input_length):
-                for o in range(1 << self.output_length):
-                    if ddt[i][o] > 0:
-                        i_binarr = [int(bit) for bit in f"{i:0{self.input_length}b}"]
-                        o_binarr = [int(bit) for bit in f"{o:0{self.output_length}b}"]
-
-                        # p_arr is appended to the possible transitions to encode probability.
-                        p_arr = [0 for _ in range(len(set_ddt))]
-                        p_arr[set_ddt.index(ddt[i][o])] = 1
-                        posset.append(i_binarr + o_binarr + p_arr)
-
-            if model_options.sbox_modeling == SBOX_MODELING.CONVEX_HULL:
-                # Convex Hull method by Sasaki and Todo
-                # ----------------------------------------------------------------
-                reduction_algorithm_ST17(self, posset, model_options, PROB=PROB)
-                # ----------------------------------------------------------------
-            elif model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND:
-                clauses = []
-                # compute imposset = complement of posset
-                # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
-                L = self.input_length + self.output_length + len(set_ddt)
-                posset_ints = {vec_to_int(p) for p in posset}
-                imposset = [
-                    transition_int
-                    for transition_int in range(1 << L)
-                    if transition_int not in posset_ints
-                ]
-                # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
-                for impossible_transition in imposset:
-                    tup = tuple(
-                        (-1) ** ((impossible_transition >> (L - i - 1)) & 1) * (i + 1)
-                        for i in range(L)
-                    )
-                    clauses.append(tup)
-
-                n_in, n_out = self.input_length, self.output_length
-                VAR = (
-                    [self.milp.VAR_IN[v] for v in range(n_in)]
-                    + [self.milp.VAR_OUT[v] for v in range(n_out)]
-                    + [PROB[v] for v in range(len(set_ddt))]
-                )
-
-                # translate SAT clauses into MILP constraints
-                for clause in clauses:
-                    constr = translate_sat_clause(VAR, clause)
-                    # the rhs computes the hammingweight of the currently
-                    # processed transition vector
-                    self.milp.add_constraint(
-                        sum(constr) >= 1 - sum([1 if lit < 0 else 0 for lit in clause])
-                    )
-                # ----------------------------------------------------------------
-
-            elif model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND_ESPRESSO:
-                # Espresso minimization (logical conditioning)
-                # ----------------------------------------------------------------
-                esp_file_name = f"espresso-{
-                    zlib.crc32(
-                        ''.join(
-                            [
-                                str(int(''.join(map(str, pos)), 2))
-                                for pos in sorted(posset)
-                            ]
-                        ).encode('utf-8')
-                    ):x}.pla"
-                pla_file = model_options.path / esp_file_name
-                clauses = model_options.logic_minimizer.solve(pla_file, posset)
-
-                n_in, n_out = self.input_length, self.output_length
-                VAR = (
-                    [self.milp.VAR_IN[v] for v in range(n_in)]
-                    + [self.milp.VAR_OUT[v] for v in range(n_out)]
-                    + [PROB[v] for v in range(len(set_ddt))]
-                )
-
-                # translate SAT clauses into MILP constraints
-                for clause in clauses:
-                    constr = translate_sat_clause(VAR, clause)
-                    # the rhs computes the hammingweight of the currently
-                    # processed transition vector
-                    self.milp.add_constraint(
-                        sum(constr) >= 1 - sum([1 if lit < 0 else 0 for lit in clause])
-                    )
-                # ----------------------------------------------------------------
-
-        # Extend sum_arr_milp with the correct weights
-        self.sum_arr_milp += [
-            # (log2(set_ddt[i] / ddt[0][0]), f"PROB[{i}]")
-            (log2(set_ddt[i] / ddt[0][0]), PROB.get_index(i))
-            for i in range(len(set_ddt))
-        ]
-        return self.milp
-
-    def _sat_bitwise(self, model_options):
+    def __sat_bitwise(self, model_options):
         r"""
         Generates the SAT constraints describing the differential or linear
         transitions through ``self.S``.
@@ -2662,88 +1566,6 @@ class SBox_CVL(Component):
             5312 variables and 134465 clauses were written to ...
             12
         """
-        if model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            ddt = self.S.difference_distribution_table()
-        elif model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            # use LAT instead of DDT. The naming is not right here,
-            # but it doesn't change the functionality
-            ddt = [
-                [abs(int(entry * len(self.S))) for entry in row]
-                for row in self.S.linear_approximation_table("correlation")
-            ]
-        else:
-            raise InvalidModelOptionError(model_options.cryptanalysis, CRYPTANALYSIS)
-
-        # Contains the possible entries of ddt.
-        set_ddt = sorted({d for dr in ddt for d in dr if d > 0})
-
-        posset = []
-
-        for i in range(1 << self.input_length):
-            for o in range(1 << self.output_length):
-                if ddt[i][o] > 0:
-                    i_binarr = [int(bit) for bit in f"{i:0{self.input_length}b}"]
-                    o_binarr = [int(bit) for bit in f"{o:0{self.output_length}b}"]
-
-                    # p_arr is appended to the possible transitions to encode
-                    # probability.
-                    p_arr = [0 for _ in range(len(set_ddt))]
-                    p_arr[set_ddt.index(ddt[i][o])] = 1
-                    posset.append(tuple(i_binarr + o_binarr + p_arr))
-
-        PROB = [self.sat.var() for _ in range(len(set_ddt))]
-        SAT_VARS = self.SAT_IN + self.SAT_OUT + PROB
-
-        # espresso minimization
-        # ------------------------------------------------------------
-        if model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND_ESPRESSO:
-            # Espresso minimization (logical conditioning)
-            # ----------------------------------------------------------------
-            esp_file_name = f"espresso-{
-                zlib.crc32(
-                    ''.join(
-                        [str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]
-                    ).encode('utf-8')
-                ):x}.pla"  # rule for espresso file names
-            pla_file = model_options.path / esp_file_name
-            clauses = model_options.logic_minimizer.solve(pla_file, posset)
-
-            for clause in clauses:
-                self.sat.add_clause(translate_sat_clause(SAT_VARS, clause))
-        # ------------------------------------------------------------
-
-        # No reduction
-        # ------------------------------------------------------------
-        elif model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND:
-            # compute imposset = complement of posset
-            # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
-            L = len(SAT_VARS)
-            posset_ints = {vec_to_int(p) for p in posset}
-            imposset = [
-                transition_int
-                for transition_int in range(1 << L)
-                if transition_int not in posset_ints
-            ]
-            # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
-            for impossible_transition in imposset:
-                tup = (
-                    (-1) ** ((impossible_transition >> (L - i - 1)) & 1) * SAT_VARS[i]
-                    for i in range(L)
-                )
-                self.sat.add_clause(tup)
-        else:
-            raise InvalidModelOptionError(model_options.sbox_modeling, SBOX_MODELING)
-        # ------------------------------------------------------------
-
-        self.sum_arr_sat += [
-            (
-                -int(10**model_options.sat_precision * log2(set_ddt[i] / ddt[0][0])),
-                PROB[i],
-            )
-            for i in range(len(set_ddt))
-        ]
-
-        return self.sat
 
 
 class ROT_AND_CVL(Component):
@@ -2829,153 +1651,3 @@ class ROT_AND_CVL(Component):
     @classmethod
     def _from_dict(cls, d):
         return cls(d["word_length"], d["r"], name=d.get("name"))
-
-    def _model_milp(self, model_options) -> MILP_CVL:
-        raise InvalidModelOptionError(
-            model_options.optimization, message="ROT_AND_CVL is not supported in MILP"
-        )
-
-    def _model_sat(self, model_options) -> SAT_CVL:
-        r"""
-        Important NOTE: The case alpha = (1, ..., 1) is neglected!
-
-        We assume ``self.r`` to be co-prime with ``self.word_length``.
-        """
-        self._init_model(model_options)
-
-        if model_options.cryptanalysis == CRYPTANALYSIS.LINEAR:
-            rot_comp = RotateLayer_CVL(self.word_length, self.r, name="rot_comp")
-            and_comp = AND_CVL(self.word_length, name="and_comp")
-            rot_sat = rot_comp._model_sat(model_options)
-            and_sat = and_comp._model_sat(model_options)
-
-            # copy both sub-SATs, ROT[v] (AND[v]) is the copy of variable v
-            # of rot_sat (and_sat)
-            ROT = self.sat.new_variable(name="ROT")
-            AND = self.sat.new_variable(name="AND")
-            self.sat.append(rot_sat, ROT)
-            self.sat.append(and_sat, AND)
-
-            w = self.word_length
-            for i in range(w):
-                rot_in = ROT[rot_comp.SAT_IN[i]]
-                rot_out = ROT[rot_comp.SAT_OUT[i]]
-                and_in = AND[and_comp.SAT_IN[i]]
-                and_in_rot = AND[and_comp.SAT_IN[i + w]]
-                and_out = AND[and_comp.SAT_OUT[i]]
-
-                # branching self.SAT_IN --> (rot_comp.SAT_IN, and_comp.SAT_IN)
-                self.sat.add_clause((self.SAT_IN[i], rot_in, -and_in))
-                self.sat.add_clause((self.SAT_IN[i], -rot_in, and_in))
-                self.sat.add_clause((-self.SAT_IN[i], rot_in, and_in))
-                self.sat.add_clause((-self.SAT_IN[i], -rot_in, -and_in))
-
-                # rot_comp.SAT_OUT --> and_comp.SAT_IN
-                self.sat.add_clause((-rot_out, and_in_rot))
-                self.sat.add_clause((rot_out, -and_in_rot))
-
-                # and_comp.SAT_OUT --> self.SAT_OUT
-                self.sat.add_clause((-and_out, self.SAT_OUT[i]))
-                self.sat.add_clause((and_out, -self.SAT_OUT[i]))
-
-            self.sum_arr_sat += [
-                (factor, AND[entry]) for factor, entry in and_comp.sum_arr_sat
-            ]
-
-            return self.sat
-
-        elif model_options.cryptanalysis == CRYPTANALYSIS.DIFFERENTIAL:
-            gcd_result = gcd(self.r, self.word_length)
-            if gcd_result > 1:  # If ``self.r`` divides ``self.word_length``
-                small_ra = ROT_AND_CVL(
-                    word_length=self.word_length // gcd_result,
-                    r=self.r // gcd_result,
-                    name="small_ra",
-                )
-                small_sat = small_ra._model_sat(model_options=model_options)
-
-                for i in range(gcd_result):
-                    # SMALL[v] is the i'th copy of variable v of small_sat
-                    SMALL = self.sat.new_variable(name=f"SMALL{i}")
-                    self.sat.append(small_sat, SMALL)
-
-                    for input_index in range(small_ra.input_length):
-                        small_in = SMALL[small_ra.SAT_IN[input_index]]
-                        self.sat.add_clause(
-                            (self.SAT_IN[gcd_result * input_index + i], -small_in)
-                        )
-                        self.sat.add_clause(
-                            (-self.SAT_IN[gcd_result * input_index + i], small_in)
-                        )
-                    for output_index in range(small_ra.output_length):
-                        small_out = SMALL[small_ra.SAT_OUT[output_index]]
-                        self.sat.add_clause(
-                            (self.SAT_OUT[gcd_result * output_index + i], -small_out)
-                        )
-                        self.sat.add_clause(
-                            (-self.SAT_OUT[gcd_result * output_index + i], small_out)
-                        )
-
-                    self.sum_arr_sat += [
-                        (factor, SMALL[entry]) for factor, entry in small_ra.sum_arr_sat
-                    ]
-
-                return self.sat
-
-            w = self.word_length
-
-            alpha = self.SAT_IN
-            beta = self.SAT_OUT
-
-            varibits = [self.sat.var() for _ in range(w)]
-            doublebits = [self.sat.var() for _ in range(w)]
-            SUM_VAR = [self.sat.var() for _ in range(w)]
-            ALPHA_ALL_ONES = self.sat.var()
-
-            # If alpha = (1, ..., 1), set dummy-variable to 1
-            self.sat.add_clause(tuple([-alpha[i] for i in range(w)] + [ALPHA_ALL_ONES]))
-
-            # NOTE: Forbid alpha = (1, ..., 1)
-            # If the case alpha = (1, ..., 1) should be handled, remove the
-            # constraint below and add the appropriate ones
-            ###########################################
-            self.sat.add_clause((-ALPHA_ALL_ONES,))  #
-            ###########################################
-
-            for i in range(w):
-                # definition of varibits
-                self.sat.add_clause((-alpha[i], varibits[i]))
-                self.sat.add_clause((-alpha[(i + self.r) % w], varibits[i]))
-                self.sat.add_clause((alpha[i], alpha[(i + self.r) % w], -varibits[i]))
-
-                # definition of doublebits
-                self.sat.add_clause((alpha[i], -doublebits[i]))  # ( a, -d)
-                self.sat.add_clause(
-                    (-alpha[(i + self.r) % w], -doublebits[i])
-                )  # (-b, -d)
-                self.sat.add_clause(
-                    (alpha[(i + 2 * self.r) % w], -doublebits[i])
-                )  # ( c, -d)
-                self.sat.add_clause(
-                    (
-                        -alpha[i],
-                        alpha[(i + self.r) % w],
-                        -alpha[(i + 2 * self.r) % w],
-                        doublebits[i],
-                    )
-                )  # (-a, b, -c, d)
-
-                # constraint that must hold for non-zero prob
-                self.sat.add_clause((-beta[i], varibits[i]))
-                self.sat.add_clause((beta[i], -beta[(i + self.r) % w], -doublebits[i]))
-                self.sat.add_clause((-beta[i], beta[(i + self.r) % w], -doublebits[i]))
-
-                # weight = sum(varibits[i] + doublebits[i] for i in range(w))
-                self.sat.add_clause((varibits[i], doublebits[i], -SUM_VAR[i]))
-                self.sat.add_clause((varibits[i], -doublebits[i], SUM_VAR[i]))
-                self.sat.add_clause((-varibits[i], doublebits[i], SUM_VAR[i]))
-                self.sat.add_clause((-varibits[i], -doublebits[i], -SUM_VAR[i]))
-
-                self.sum_arr_sat += [(1 * 10**model_options.sat_precision, SUM_VAR[i])]
-
-        return self.sat

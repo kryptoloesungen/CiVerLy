@@ -4,6 +4,7 @@ from functools import singledispatch
 from typing import Generic, TypeVar
 
 #
+from ..cipher import Cipher
 from ..component import Component
 
 # [ Types ]--------------------------------------------------------- *)
@@ -37,6 +38,17 @@ class EncodingContext(Generic[ModelT, VarT, ObjectiveTermT, OptionsT]):
     # replaces `sum_arr_{sat,milp}`
     objective: list[ObjectiveTermT] = field(default_factory=list)
 
+    def __hash__(self):
+        return hash(
+            (
+                self.model,
+                tuple(self.IN),
+                tuple(self.OUT),
+                self.options,
+                tuple(self.objective),
+            )
+        )
+
 
 # [ encoding ]------------------------------------------------------ *)
 
@@ -52,3 +64,8 @@ def encode(component: Component, ctx: EncodingContext):
     from .tools import type_name
 
     raise NotImplementedError(f"no encoder defined for {type_name(component)}.")
+
+
+# [ special types ]------------------------------------------------- *)
+
+SPECIAL_NODE_T = getattr(Cipher(1, 1, ""), "_Cipher__Special_Node")

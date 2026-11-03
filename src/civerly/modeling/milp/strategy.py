@@ -10,6 +10,7 @@ from ...component import (
 )
 
 #
+from ..core import SPECIAL_NODE_T
 from ..tools import _get_divide_factor, _identity_table, _wordcoarse_perm_table
 
 #
@@ -28,6 +29,12 @@ def _encode_permutation_milp(table: tuple[int], ctx: MILPContext) -> None:
 
 
 # ----------------------------------------------------------------- *)
+
+
+def encode_special_node(component: SPECIAL_NODE_T, ctx: MILPContext) -> None:
+
+    divide_by = _get_divide_factor(component, ctx.options)
+    _encode_permutation_milp(_identity_table(component.input_length // divide_by), ctx)
 
 
 def encode_id(component: I_CVL, ctx: MILPContext) -> None:

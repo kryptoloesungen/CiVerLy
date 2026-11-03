@@ -893,6 +893,8 @@ class SAT_SOLVER_CVL(SOLVER_CVL, ABC):
         """
         pass
 
+    # [mtvkn@wlog-working]: issue with the docs? We are passing a raw array as input,
+    # not a file that has to be read
     def _generate_constraints_sum_leq_int_LS24(self, sat, sum_arr, num):
         r"""
         Add constraints for :math:`sum(arr) \leq num` to the model.

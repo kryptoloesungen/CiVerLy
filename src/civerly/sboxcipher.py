@@ -246,10 +246,23 @@ class SBoxCipher(Cipher):
                 v: k for k, v in self.dictionaries_milp[i_comp].items()
             }
 
+
+            # [mtvkn@wlog-working]
+            #
+            # [!] keep an eye on this thing, might fail for cipher components
+            #
+            # [×] -> failed, some components are sub-ciphers;
+            #        removing `sum_arr_*` for ciphers probs. won't
+            #        work for now, we are using getattr()
+            try:
+                objective = comp.objective
+            except AttributeError:
+                objective = comp.sum_arr_milp
+
             # translate the objective variables
             self.sum_arr_milp += [
                 (factor, self.inv_dictionaries_milp[i_comp][entry])
-                for factor, entry in comp.sum_arr_milp
+                for factor, entry in objective
             ]
 
         ######################################################

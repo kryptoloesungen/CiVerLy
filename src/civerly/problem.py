@@ -817,6 +817,10 @@ class SAT_CVL(Problem_CVL, DIMACS):
     :class:`SATVariable` objects.
     """
 
+    # [mtvkn@wlog-working]
+    # temporary
+    __hash__ = DIMACS.__hash__
+
     def _new_variable(self, *args, **kwargs):
         """
         Create a new :class:`SATVariable`. Since all SAT variables are boolean,

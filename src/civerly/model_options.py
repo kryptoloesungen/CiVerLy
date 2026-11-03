@@ -2,10 +2,11 @@ r"""
 Collection of all the available options for modeling.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
+from frozendict import frozendict
 from sage.rings.integer import Integer
 
 # Import all solvers, even though they are unused here.
@@ -27,6 +28,8 @@ from civerly.solvers import (  # noqa: F401
     SOLVER,
     SOLVER_CVL,
 )
+
+# ----------------------------------------------------------------- *)
 
 
 class CRYPTANALYSIS(Enum):
@@ -126,7 +129,11 @@ class SBOX_MODELING(Enum):
     LOGICAL_COND_ESPRESSO = 4  # For both MILP / SAT
 
 
-@dataclass(init=True, repr=False)
+# [mtvkn@wlog-working]
+# unsafe hash, model options need to be hashed with the context at some point (stored with compnent)
+#
+# Hypothetically, is it worth it making MOs frozen?
+@dataclass(init=True, repr=False, unsafe_hash=True)
 class MODEL_OPTIONS:
     """
     A dataclass to collect the selected options.
@@ -194,6 +201,7 @@ class MODEL_OPTIONS:
             -> number_of_solutions : 1
             -> solve_time_limit : None
             -> path : CiVerLy-Models
+            -> encoders : frozendict.frozendict({})
         sage: model_options = MODEL_OPTIONS(
         ....:     cryptanalysis=CRYPTANALYSIS.DIFFERENTIAL,
         ....:     optimization=OPTIMIZATION.MILP,
@@ -217,14 +225,30 @@ class MODEL_OPTIONS:
             -> number_of_solutions : 1
             -> solve_time_limit : None
             -> path : CiVerLy-Models
+            -> encoders : frozendict.frozendict({})
     """
 
     # specify types and default values
+
+    # [mtvkn@wlog-working]
+    # vvvvv may be redundant, unless required for analysis
     cryptanalysis: CRYPTANALYSIS = None
+
+    # [mtvkn@wlog-working]
+    # vvvvv may be redundant
     optimization: OPTIMIZATION = None
+
+    # [mtvkn@wlog-working]
+    # vvvv still required to be there (specifically: `_get_divide_factor`)
     granularity: GRANULARITY = None
+
+    # [mtvkn@wlog-working]
+    # vvvv not needed anymore
     linear_layer_modeling: LINEAR_LAYER_MODELING = None
     sbox_modeling: SBOX_MODELING = None
+
+    # [mtvkn@wlog-working]
+    # vvvv unrelated to the refactored functionality
     milp_solver: MILP_SOLVER_CVL = None
     sat_solver: SAT_SOLVER_CVL = None
     logic_minimizer: LOGIC_MINIMIZER_CVL = None
@@ -235,6 +259,9 @@ class MODEL_OPTIONS:
     path: Path = None
     write_to_file: bool = True
 
+    # [mtvkn@wlog-working]
+    # new: overwrites for the encoding registry
+    encoders: frozendict = field(default_factory=frozendict)
 
     def __repr__(self):
         string = "MODEL_OPTIONS:"
@@ -266,6 +293,18 @@ class MODEL_OPTIONS:
         if self.path is None:
             self.write_to_file = False
         self.__validity_check()
+
+        # [mtvkn@wlog-working]
+        # New:
+        # - Set the encoders
+        from .modeling import DEFAULTS
+        from .modeling.core import encode
+
+        # update the default frozen dict.
+        # responsobility for getting custom encoders correct is on the user
+        encoders = DEFAULTS[self.optimization] | self.encoders
+        for c, f in encoders.items():
+            encode.register(c, f)
 
     def __validity_check(self):
         """
@@ -537,13 +576,13 @@ class MODEL_OPTIONS:
             )
 
         # encoding functions
-        from .modeling import DEFAULT_SAT
-        from .modeling import encode
+        from .modeling import DEFAULT_MILP, DEFAULT_SAT, encode
 
         # [mtvkn@wlog-working]
         # later a user can overwrite this by calling
         # civerly.modeling.encode.register(<class>, <function>)
-        for c, f in DEFAULT_SAT.items():
+        DEFAULT = DEFAULT_SAT if self.optimization == OPTIMIZATION.SAT else DEFAULT_MILP
+        for c, f in DEFAULT.items():
             encode.register(c, f)
 
         return

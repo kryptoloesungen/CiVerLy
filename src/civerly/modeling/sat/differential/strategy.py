@@ -15,6 +15,7 @@ from ..strategy import (
     encode_const_xor,  # noqa: F401
     encode_id,  # noqa: F401
     encode_permute_layer,  # noqa: F401
+    encode_special_node,  # noqa: F401
 )
 from ..tools import (
     _encode_abg_helper,
