@@ -26,6 +26,7 @@ from ..tools import (
     _encode_xor_equations,
     _parity_three_xor,
     _precompute_one_bit_and,
+    _precompute_one_bit_and_espresso,
 )
 
 # [ C_CVL ]--------------------------------------------------------- *)
@@ -77,6 +78,13 @@ encode_sbox_espresso = partial(
 # [ AND_CVL ]------------------------------------------------------- *)
 
 
+@cache
+def _get_and_model_espresso():
+    return _precompute_one_bit_and_espresso(
+        *_get_transition_table_differential(_AND_SBOX)
+    )
+
+
 # precomputed
 @cache
 def _get_and_model():
@@ -84,7 +92,7 @@ def _get_and_model():
 
 
 encode_and = partial(_encode_and, _get_and_model)
-
+encode_and_espresso = partial(_encode_and, _get_and_model_espresso)
 
 # [ ModAdd_CVL ]---------------------------------------------------- *)
 
@@ -216,7 +224,6 @@ def encode_rot_and(component: ROT_AND_CVL, ctx: SATContext) -> None:
     small_ra, wiring = _build_rot_and_rel(component)
     small_ctx = get_context(small_ra, ctx.options)
     _encode_ra_gcd_1(small_ra, (small_ctx if wiring else ctx))
-
 
     for i, wires in enumerate(wiring):
         # SMALL[v] is the i'th copy of variable v of small_sat

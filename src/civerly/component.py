@@ -143,7 +143,7 @@ class Component(ABC):
         r"""Describe this component."""
         return self.name
 
-    def __model(self, model_options, *args, **kwargs):
+    def model(self, model_options, *args, **kwargs):
         r"""Model this component.
 
         This method merely relays ``model_options`` to an appropriate
@@ -157,6 +157,10 @@ class Component(ABC):
         from . import modeling
         from .modeling import milp, sat
 
+        # CHECKED = (I_CVL,)
+        # if not isinstance(self, CHECKED):
+        #     return self._model(model_options)
+
         match model_options.optimization:
             case OPTIMIZATION.MILP:
                 get_context = milp.core.get_context
@@ -167,9 +171,13 @@ class Component(ABC):
         ctx = get_context(self, model_options)
         modeling.core.encode(self, ctx)
         self._model_time = time.perf_counter() - start_time
+
+        # store the context and return the model
+        self.ctx = ctx
+        self.sum_arr_sat = self.ctx.objective
         return ctx.model
 
-    def model(self, model_options, *args, **kwargs):
+    def _model(self, model_options, *args, **kwargs):
         r"""Model this component.
 
         This method merely relays ``model_options`` to an appropriate

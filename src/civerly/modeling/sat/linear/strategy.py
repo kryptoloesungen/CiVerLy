@@ -33,6 +33,7 @@ from ..tools import (
     _encode_xor_equations,
     _parity_equality,
     _precompute_one_bit_and,
+    _precompute_one_bit_and_espresso,
 )
 
 # [ Utils ]--------------------------------------------------------- *)
@@ -91,8 +92,13 @@ def _get_and_model():
     return _precompute_one_bit_and(*_get_transition_table_linear(_AND_SBOX))
 
 
-encode_and = partial(_encode_and, _get_and_model)
+@cache
+def _get_and_model_espresso():
+    return _precompute_one_bit_and_espresso(*_get_transition_table_linear(_AND_SBOX))
 
+
+encode_and = partial(_encode_and, _get_and_model)
+encode_and_espresso = partial(_encode_and, _get_and_model_espresso)
 
 # [ ModAdd_CVL ]---------------------------------------------------- *)
 

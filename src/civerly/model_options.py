@@ -235,6 +235,7 @@ class MODEL_OPTIONS:
     path: Path = None
     write_to_file: bool = True
 
+
     def __repr__(self):
         string = "MODEL_OPTIONS:"
         for attribute, value in self.__dict__.items():
@@ -534,6 +535,16 @@ class MODEL_OPTIONS:
                 message=f"{attr} is an invalid attribute for {correct_enum}! "
                 f"Only {', '.join(correct_enum.__members__.keys())} allowed.",
             )
+
+        # encoding functions
+        from .modeling import DEFAULT_SAT
+        from .modeling import encode
+
+        # [mtvkn@wlog-working]
+        # later a user can overwrite this by calling
+        # civerly.modeling.encode.register(<class>, <function>)
+        for c, f in DEFAULT_SAT.items():
+            encode.register(c, f)
 
         return
 

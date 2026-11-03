@@ -358,6 +358,26 @@ def _precompute_one_bit_and(*args):
     return ctx, rel, data
 
 
+
+def _precompute_one_bit_and_espresso(*args):
+    from types import SimpleNamespace
+
+    from ...util import translate_sat_clause
+    from .core import _AND_SBOX, get_context
+
+    rel = _weighted_transition_rel(*args)
+    metrics, posset = _get_weighted_transition_data(rel)
+
+    ctx = get_context(_AND_SBOX, SimpleNamespace(path=None))
+    data = _prepare_weighted_transition_sat(metrics, ctx)
+    clauses = _get_espresso_clauses(posset)
+
+    for clause in clauses:
+        ctx.model.add_clause(translate_sat_clause(data.variables, clause))
+
+    return ctx, rel, data
+
+
 def _encode_and(get_and_model_f: Callable, component: AND_CVL, ctx: SATContext) -> None:
     from itertools import cycle
 

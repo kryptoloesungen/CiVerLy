@@ -1,5 +1,6 @@
 from .strategy import (
     encode_and,
+    encode_and_espresso,
     encode_const,
     encode_const_xor,
     encode_id,
@@ -7,6 +8,7 @@ from .strategy import (
     encode_linear_more_dummies,
     encode_mod_add,
     encode_permute_layer,
+    encode_rot_and,
     encode_sbox_direct,
     encode_sbox_espresso,
     encode_xor,
@@ -14,6 +16,7 @@ from .strategy import (
 
 __all__ = [
     "encode_and",
+    "encode_and_espresso",
     "encode_const",
     "encode_const_xor",
     "encode_id",
@@ -21,6 +24,7 @@ __all__ = [
     "encode_linear_more_dummies",
     "encode_mod_add",
     "encode_permute_layer",
+    "encode_rot_and",
     "encode_sbox_direct",
     "encode_sbox_espresso",
     "encode_xor",
