@@ -501,10 +501,6 @@ def _encode_sbox_direct(
 ):
     """nil"""
 
-    import json
-
-    from civerly.distorted_balls import distorted_balls
-
     PROB = ctx.model.new_variable(name="PROB", binary=True)
 
     transition_table, input_sz, output_sz = get_table_data_f(component)
@@ -512,13 +508,13 @@ def _encode_sbox_direct(
 
     metrics, posset = _get_weighted_transition_data(rel)
 
-    L = input_sz + output_sz + len(posset)
+    L = input_sz + output_sz + len(metrics)
     posset_int = {bits_to_int(transition) for transition in posset}
     imposset = sorted(set(range(1 << L)).difference(posset_int))
 
     VAR = (
         *(ctx.IN[i] for i in range(input_sz)),
-        (ctx.OUT[i] for i in range(output_sz)),
+        *(ctx.OUT[i] for i in range(output_sz)),
         *(PROB[i] for i in range(len(metrics))),
     )
     for impossible_transition in imposset:

@@ -107,6 +107,8 @@ def _get_weighted_transition_data(
 ) -> tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]:
     r"""nil"""
 
+    # set_ddt = sorted({d for dr in ddt for d in dr if d > 0})
+    # -> wehere the `d` is extracted into a set
     metrics = tuple(sorted({transition.metric for transition in rel.transitions}))
     metric_index = {metric: i for i, metric in enumerate(metrics)}
 
@@ -138,6 +140,8 @@ def _weighted_transition_rel(
     iN = 1 << input_sz
     oN = 1 << output_sz
 
+    # set_ddt = sorted({d for dr in ddt for d in dr if d > 0})
+    # -> we store both the bits and the metric
     transitions = tuple(
         WeightedTransition(_get_bits(i, o), int(transition_table[i][o]))
         for i in range(iN)

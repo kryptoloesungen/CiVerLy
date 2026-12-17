@@ -189,6 +189,7 @@ class Component(ABC):
         # if not isinstance(self, CHECKED):
         #     return self._model(model_options)
 
+        get_context = None
         match model_options.optimization:
             case OPTIMIZATION.MILP:
                 get_context = milp.core.get_context

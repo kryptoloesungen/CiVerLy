@@ -99,6 +99,10 @@ encode_permute_layer_branch_number = partial(
     _encode_permute_layer,
     encode_linear_branch_number,
 )
+encode_permute_layer = partial(
+    _encode_permute_layer,
+    None,
+)
 
 # [ SBox_CVL (Bitwise) ]-------------------------------------------- *)
 

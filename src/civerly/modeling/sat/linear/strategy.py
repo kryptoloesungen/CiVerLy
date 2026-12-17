@@ -166,8 +166,10 @@ def encode_rot_and(component: ROT_AND_CVL, ctx: SATContext) -> None:
     and_c = AND_CVL(w, name="and_comp")
     and_ctx = get_context(and_c, ctx.options)
 
-    encode_and(and_c, and_ctx)
-    encode_permute_layer(rot_c, rot_ctx)
+    from ...core import encode
+
+    encode(and_c, and_ctx)
+    encode(rot_c, rot_ctx)
 
     # copy both sub-SATs, ROT[v] (AND[v]) is the copy of variable v
     # of rot_sat (and_sat)

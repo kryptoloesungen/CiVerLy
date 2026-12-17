@@ -6,6 +6,8 @@ from .strategy import (
     encode_linear_convex_hull,
     encode_linear_generalised_wordwise,
     encode_linear_more_dummies,
+    encode_permute_layer,
+    encode_special_node,
     encode_permute_layer_branch_number,
     encode_permute_layer_generalised_wordwise,
     encode_sbox_convex_hull,
@@ -17,7 +19,6 @@ from .strategy import (
 )
 
 __all__ = [
-    "encode_and",
     "encode_const",
     "encode_const_xor",
     "encode_id",
@@ -25,6 +26,7 @@ __all__ = [
     "encode_linear_convex_hull",
     "encode_linear_generalised_wordwise",
     "encode_linear_more_dummies",
+    "encode_permute_layer",
     "encode_permute_layer_branch_number",
     "encode_permute_layer_generalised_wordwise",
     "encode_sbox_convex_hull",
@@ -32,5 +34,6 @@ __all__ = [
     "encode_sbox_distorted_ball",
     "encode_sbox_espresso",
     "encode_sbox_wordwise",
+    "encode_special_node",
     "encode_xor",
 ]

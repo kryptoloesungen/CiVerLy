@@ -302,7 +302,7 @@ class MODEL_OPTIONS:
 
         # update the default frozen dict.
         # responsobility for getting custom encoders correct is on the user
-        encoders = DEFAULTS[self.optimization] | self.encoders
+        encoders = DEFAULTS[self.optimization][self.cryptanalysis] | self.encoders
         for c, f in encoders.items():
             encode.register(c, f)
 
@@ -450,10 +450,11 @@ class MODEL_OPTIONS:
             LINEAR_LAYER_MODELING.MORE_DUMMIES,
         ):
             raise InvalidModelOptionError(
+                self.linear_layer_modeling,
                 message="Linear layer modeling must be None, "
                 "LINEAR_LAYER_MODELING.SPARSE or "
                 "LINEAR_LAYER_MODELING.DENSE"
-                "when using SAT modeling."
+                "when using SAT modeling.",
             )
 
         # optimization.milp & granularity.wordwise ==> sbox_modeling.None
@@ -574,16 +575,6 @@ class MODEL_OPTIONS:
                 message=f"{attr} is an invalid attribute for {correct_enum}! "
                 f"Only {', '.join(correct_enum.__members__.keys())} allowed.",
             )
-
-        # encoding functions
-        from .modeling import DEFAULT_MILP, DEFAULT_SAT, encode
-
-        # [mtvkn@wlog-working]
-        # later a user can overwrite this by calling
-        # civerly.modeling.encode.register(<class>, <function>)
-        DEFAULT = DEFAULT_SAT if self.optimization == OPTIMIZATION.SAT else DEFAULT_MILP
-        for c, f in DEFAULT.items():
-            encode.register(c, f)
 
         return
 
