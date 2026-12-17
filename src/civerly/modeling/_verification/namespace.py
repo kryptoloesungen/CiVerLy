@@ -1,22 +1,22 @@
-from .. import modeling
-from .. import model_options as MO
-from ..component import (
-    I_CVL,
+from civerly import model_options as MO
+from civerly.component import (
+    AND_CVL,
     C_CVL,
+    I_CVL,
+    ROT_AND_CVL,
     XOR_CVL,
     ConstXOR_CVL,
-    ModAdd_CVL,
-    AND_CVL,
     LinearLayer_CVL,
+    ModAdd_CVL,
     PermuteLayer_CVL,
     SBox_CVL,
-    ROT_AND_CVL,
 )
-from ..modeling import SPECIAL_NODE_T
-from dataclasses import asdict
+from civerly.modeling import SPECIAL_NODE_T
 
 
 def get_namespace(mo: MO.MODEL_OPTIONS) -> object:
+    from civerly import modeling
+
     backend = getattr(modeling, mo.optimization.name.lower())
     return getattr(backend, mo.cryptanalysis.name.lower())
 
