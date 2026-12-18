@@ -2,9 +2,11 @@
 Various utility functions / shared code across all different analysis types / optimisation problems.
 """
 
+from collections import UserDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -173,6 +175,24 @@ def _get_transition_table_linear(
     return table, sbox.input_size(), sbox.output_size()
 
 
+# [ Espresso shenanigans ]------------------------------------------ *)
+
+
+@cache
+def _get_espresso_clauses(posset, mo_path: Path, logic_minimiser):
+    import zlib
+
+    esp_file_name = f"espresso-{
+        zlib.crc32(
+            ''.join(
+                [str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]
+            ).encode('utf-8')
+        ):x}.pla"  # rule for espresso file names
+    pla_file = mo_path / esp_file_name
+    clauses = logic_minimiser.solve(pla_file, posset)
+    return tuple(clauses)
+
+
 # [ Parity and Linear Layer utils ]--------------------------------- *)
 
 
@@ -273,3 +293,46 @@ def _parity_violating_assignments(n: int, rhs: int) -> np.ndarray:
 
 
 # ----------------------------------------------------------------- *)
+
+
+class frozendict(UserDict):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.__hash = None
+        self.__setitem__ = self._immutable
+        self.__delitem__ = self._immutable
+        self.pop = self._immutable
+        self.popitem = self._immutable
+        self.clear = self._immutable
+        self.setdefault = self._immutable
+        self.update = self._immutable
+
+    def _immutable(self, *args, **kws):
+        raise TypeError("frozen dict is immutable")
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo=None):
+        if memo is not None:
+            memo[id(self)] = self
+        return self
+
+    def __repr__(self):
+        return f"frozendict({super().__repr__()})"
+
+    def hash(self):
+        """Order dependent (in terms of whether k:v or v:k are in a dict)
+        hash for a dictionary.
+
+        """
+        from operator import itemgetter
+
+        if self.__hash is None:
+            t = tuple((k, v) for k, v in sorted(self.items(), key=itemgetter(0)))
+            self.__hash = hash(t)
+
+        return self.__hash
+
+    def __hash__(self):
+        return self.hash()

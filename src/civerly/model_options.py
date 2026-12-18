@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-from frozendict import frozendict
 from sage.rings.integer import Integer
 
 # Import all solvers, even though they are unused here.
@@ -201,7 +200,7 @@ class MODEL_OPTIONS:
             -> number_of_solutions : 1
             -> solve_time_limit : None
             -> path : CiVerLy-Models
-            -> encoders : frozendict.frozendict({})
+            -> encoders : frozendict({})
         sage: model_options = MODEL_OPTIONS(
         ....:     cryptanalysis=CRYPTANALYSIS.DIFFERENTIAL,
         ....:     optimization=OPTIMIZATION.MILP,
@@ -225,7 +224,7 @@ class MODEL_OPTIONS:
             -> number_of_solutions : 1
             -> solve_time_limit : None
             -> path : CiVerLy-Models
-            -> encoders : frozendict.frozendict({})
+            -> encoders : frozendict({})
     """
 
     # specify types and default values
@@ -261,7 +260,10 @@ class MODEL_OPTIONS:
 
     # [mtvkn@wlog-working]
     # new: overwrites for the encoding registry
-    encoders: frozendict = field(default_factory=frozendict)
+    #
+    # update: welp, frozendict is not built-in, and I am sad.
+    # Now there is only an ugly work-around
+    encoders: dict = field(default_factory=dict)
 
     def __repr__(self):
         string = "MODEL_OPTIONS:"
@@ -299,9 +301,11 @@ class MODEL_OPTIONS:
         # - Set the encoders
         from .modeling import DEFAULTS
         from .modeling.core import encode
+        from .modeling.tools import frozendict
 
         # update the default frozen dict.
         # responsobility for getting custom encoders correct is on the user
+        self.encoders = frozendict(self.encoders)
         encoders = DEFAULTS[self.optimization][self.cryptanalysis] | self.encoders
         for c, f in encoders.items():
             encode.register(c, f)

@@ -30,6 +30,7 @@ from ...util import (
 from ..tools import (
     WeightedTransitionData,
     WeightedTransitions,
+    _get_espresso_clauses,
     _get_weighted_transition_data,
     _weighted_transition_rel,
     bits_to_int,
@@ -52,7 +53,7 @@ def _linear_layer_more_dummies(matrix, IN, OUT, ctx: MILPContext):
 
     # fmt: off
     equations: tuple[tuple[int], ...] = tuple(
-        tuple(i for i, e in enumerate(row) if e > 0) 
+        tuple(i for i, e in enumerate(row) if e > 0)
         for row in matrix
     )
     for i in set(range(matrix.ncols())).difference(chain.from_iterable(equations)):
@@ -86,11 +87,10 @@ def _linear_layer_convex_hull(
     # of the parity polytope and I don't know if it is a good idea
 
     from itertools import chain
-    from math import ceil
 
     # fmt: off
     equations: tuple[tuple[int], ...] = tuple(
-        tuple(i for i, e in enumerate(row) if e > 0) 
+        tuple(i for i, e in enumerate(row) if e > 0)
         for row in matrix
     )
     for i in set(range(matrix.ncols())).difference(chain.from_iterable(equations)):
@@ -138,13 +138,13 @@ def _linear_layer_convex_hull(
 def _build_linear_matrix(component: LinearLayer_CVL, o_zero_inds: tuple[int]):
     M = component.binary_matrix.inverse().transpose()
     nrows = component.binary_matrix.nrows()
-    return list(M[j] for j in range(nrows) if j in o_zero_inds)
+    return list(M[j] for j in range(nrows) if j in o_zero_inds) # noqa: C400
 
 
 def _build_differential_matrix(component: LinearLayer_CVL, o_zero_inds: tuple[int]):
     M = component.binary_matrix
     nrows = M.nrows()
-    return list(M[j] for j in range(nrows) if j in o_zero_inds)
+    return list(M[j] for j in range(nrows) if j in o_zero_inds) # noqa: C400
 
 
 # ----------------------------------------------------------------- *)
@@ -280,7 +280,7 @@ def _linear_layer_branch_number(bn: bn_t, component: LinearLayer_CVL, ctx: MILPC
 
     # fmt: off
     ctx.model.add_constraint(
-          sum([IN[j] for j in range(words_in)])  
+          sum([IN[j] for j in range(words_in)])
         + sum([OUT[j] for j in range(words_out)])
         >= bn * ACTIVE[0]
     )
@@ -474,10 +474,6 @@ def _encode_sbox_convhull(
 ):
     """nil"""
 
-    import json
-
-    from civerly.distorted_balls import distorted_balls
-
     transition_table, input_sz, output_sz = get_table_data_f(component)
     rel = _weighted_transition_rel(transition_table, input_sz, output_sz)
     metrics, posset = _get_weighted_transition_data(rel)
@@ -543,25 +539,13 @@ def _encode_sbox_espresso(
     ctx: MILPContext,
 ):
     """nil"""
-
-    import json
-
-    from civerly.distorted_balls import distorted_balls
-
     PROB = ctx.model.new_variable(name="PROB", binary=True)
 
     transition_table, input_sz, output_sz = get_table_data_f(component)
     rel = _weighted_transition_rel(transition_table, input_sz, output_sz)
     metrics, posset = _get_weighted_transition_data(rel)
 
-    esp_file_name = f"espresso-{
-        zlib.crc32(
-            ''.join(
-                [str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]
-            ).encode('utf-8')
-        ):x}.pla"
-    pla_file = ctx.options.path / esp_file_name
-    clauses = ctx.options.logic_minimizer.solve(pla_file, posset)
+    clauses = _get_espresso_clauses(posset, ctx.options.path, ctx.options.logic_minimizer)
 
     VAR = (
         *(ctx.IN[i] for i in range(input_sz)),
@@ -651,7 +635,6 @@ def _encode_sbox_distorted(
         milp_to_minimize_milp = MILP_CVL(maximization=False)  # Reduction MILP
         Z = milp_to_minimize_milp.new_variable(name="Z", binary=True)
         for point in impossible_points:
-            point
             # Add a reduction inequation ensuring that each
             # impossible point is removed by at least one
             # inequation

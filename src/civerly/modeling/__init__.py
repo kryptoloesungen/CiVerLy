@@ -1,7 +1,5 @@
 """Constraint generation for CiVerLy."""
 
-from frozendict import frozendict
-
 from ..component import (
     AND_CVL,
     C_CVL,
@@ -18,6 +16,7 @@ from ..model_options import CRYPTANALYSIS as ANALYSIS
 from ..model_options import OPTIMIZATION
 from . import core, milp, sat, tools
 from .core import SPECIAL_NODE_T, encode
+from .tools import frozendict
 
 __all__ = ["core", "encode", "tools"]
 

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from functools import cache, partial
+from functools import partial
 from math import log2
 from typing import Literal
 
@@ -15,6 +15,7 @@ from ..tools import (
     ParityEquation,
     WeightedTransitionData,
     WeightedTransitions,
+    _get_espresso_clauses,
     _get_weighted_transition_data,
     _parity_violating_assignments,
     _weighted_transition_rel,
@@ -85,49 +86,6 @@ def _weighted_transition_objective_sat(
         (-int(scale * log2(metric / rel.normalizer)), metric_var)
         for metric, metric_var in zip(data.metrics, data.metric_vars, strict=False)
     )
-
-
-@cache
-def _get_espresso_clauses(posset):
-    import os
-    import subprocess
-
-    if "CIVERLY_DISABLE_ESPRESSO" in os.environ:
-        raise ValueError(
-            "ESPRESSO was disabled by setting environment variable CIVERLY_DISABLE_ESPRESSO"
-        )
-    # create espresso input
-    espresso_input = [f".i {len(posset[0])}", ".o 1"]
-    espresso_input.extend(
-        "".join([str(t) for t in possible_transition]) + " 1"
-        for possible_transition in posset
-    )
-    espresso_input.append(".e")
-    espresso_input = "\n".join(espresso_input) + "\n"
-
-    # execute espresso process
-    # ``-epos`` aims to only generate clauses that must be fulfilled (with
-    # '1' at the end of the line),
-    # which is what we need to generate a CNF for posset.
-    espresso_process = subprocess.run(
-        ["espresso", "-epos"], input=espresso_input, capture_output=True, text=True
-    )
-    espresso_output = espresso_process.stdout.splitlines()
-
-    clauses = []
-    for line in espresso_output:
-        if line[0] not in ["0", "1", "-"]:
-            continue  # skip the header lines
-        if line[-1] == "1":  # only take the CNF-clauses
-            # i+1 to avoid sign errors
-            # NOTE: in post-processing, we must subtract -1 again
-            clause = tuple(
-                (-1) ** int(line[i]) * (i + 1)
-                for i in range(len(posset[0]))
-                if line[i] != "-"
-            )
-            clauses.append(clause)
-    return tuple(clauses)
 
 
 # [ Precomputation ]------------------------------------------------ *)
@@ -294,7 +252,9 @@ def _encode_sbox_espresso(
     metrics, posset = _get_weighted_transition_data(rel)
 
     data = _prepare_weighted_transition_sat(metrics, ctx)
-    clauses = _get_espresso_clauses(posset)
+    clauses = _get_espresso_clauses(
+        posset, ctx.options.path, ctx.options.logic_minimizer
+    )
 
     for clause in clauses:
         ctx.model.add_clause(translate_sat_clause(data.variables, clause))
@@ -358,19 +318,30 @@ def _precompute_one_bit_and(*args):
     return ctx, rel, data
 
 
-
 def _precompute_one_bit_and_espresso(*args):
+    """We can get in trouble if espresso is not installed. Should probably just quit
+    if no espresso is on the user's machine."""
+
+    from pathlib import Path
     from types import SimpleNamespace
 
+    from ...model_options import SOLVER
     from ...util import translate_sat_clause
     from .core import _AND_SBOX, get_context
 
     rel = _weighted_transition_rel(*args)
     metrics, posset = _get_weighted_transition_data(rel)
 
-    ctx = get_context(_AND_SBOX, SimpleNamespace(path=None))
+    ctx = get_context(
+        _AND_SBOX,
+        SimpleNamespace(
+            path=Path("/tmp/"), logic_minimizer=SOLVER.ESPRESSO
+        ),  # should be fine with the path
+    )
     data = _prepare_weighted_transition_sat(metrics, ctx)
-    clauses = _get_espresso_clauses(posset)
+    clauses = _get_espresso_clauses(
+        posset, ctx.options.path, ctx.options.logic_minimizer
+    )
 
     for clause in clauses:
         ctx.model.add_clause(translate_sat_clause(data.variables, clause))

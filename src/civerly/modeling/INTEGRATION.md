@@ -39,3 +39,13 @@ inequation
   - Are there any bugs introduced by using different methods in different places?
 
 - [!] `SAT_CVL` is not hashable
+
+# `espresso` and external solvers 
+
+- runs only when a user actually uses the `espresso` modeling options,
+  so should be fine if they do not have it installed
+- Is it desirable to run the precomputation for `AND_CVL` without informing the 
+  user? Currently, there is a file created in `/tmp/`, which is not that 
+  bad, but it is probably still better to tell people that their file system
+  modified
+

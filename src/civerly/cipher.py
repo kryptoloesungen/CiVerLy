@@ -1614,6 +1614,8 @@ class Cipher:
             5
             ... [INFO] civerly.sboxcipher: 644 variables and 653 constraints were written to '...'
         """
+        print(model_options)
+
         log_file = None
         if model_options.write_to_file:
             model_options.path.mkdir(parents=True, exist_ok=True)
