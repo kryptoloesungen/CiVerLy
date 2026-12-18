@@ -71,6 +71,8 @@ powerful machine. We adapt the example from above for this case. First,
 we again define the cipher and the ``model_options``::
 
     sage: from civerly.cipher_implementations.aes import AES_CVL
+    sage: from civerly.component import SBox_CVL, LinearLayer_CVL
+    sage: from civerly.modeling import milp
     sage: from civerly.model_options import *
     sage: from pathlib import Path
     sage: aes = AES_CVL(R=10)
@@ -79,6 +81,7 @@ we again define the cipher and the ``model_options``::
     ....:     optimization=OPTIMIZATION.MILP,
     ....:     granularity=GRANULARITY.WORDWISE,
     ....:     linear_layer_modeling=LINEAR_LAYER_MODELING.GENERALIZED_WORDWISE,
+    ....:     encoders={SBox_CVL: milp.linear.encode_sbox_wordwise, LinearLayer_CVL: milp.linear.encode_linear_generalised_wordwise},
     ....:     path=Path("./DOCTEST-AES-Models/"))
 
 As we rely on an external solver, we can simply put it to ``None`` in the

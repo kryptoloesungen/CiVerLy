@@ -208,6 +208,7 @@ class SBoxCipher(Cipher):
         model_options_ = replace(model_options, write_to_file=False)
         model_options, model_options_ = model_options_, model_options
 
+
         master_milp = MILP_CVL(maximization=False)
 
         # VAR_MODEL is the main MIPVariable being used

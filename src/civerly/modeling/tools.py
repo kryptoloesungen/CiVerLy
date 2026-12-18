@@ -326,11 +326,9 @@ class frozendict(UserDict):
         hash for a dictionary.
 
         """
-        from operator import itemgetter
-
         if self.__hash is None:
-            t = tuple((k, v) for k, v in sorted(self.items(), key=itemgetter(0)))
-            self.__hash = hash(t)
+            mapping = frozenset(tuple(self.items()))
+            self.__hash = hash(mapping)
 
         return self.__hash
 

@@ -38,10 +38,30 @@ class EncodingContext(Generic[ModelT, VarT, ObjectiveTermT, OptionsT]):
     # replaces `sum_arr_{sat,milp}`
     objective: list[ObjectiveTermT] = field(default_factory=list)
 
+    def __model_fields(self):
+        from sage.numerical.mip import MixedIntegerLinearProgram
+
+        if self.model is None:
+            return ((), (), ())
+
+        md = self.model.to_dict()
+        if isinstance(self.model, MixedIntegerLinearProgram):
+            return (
+                md["maximization"],
+                tuple(md["variables"]),
+                tuple(md["objective"]),
+                tuple(tuple(map(tuple, a)) for a in md["constraints"]),
+            )
+        return (
+            md["nvars"],
+            tuple(md["variables"]),
+            tuple(tuple(cl) for cl in md["clauses"]),
+        )
+
     def __hash__(self):
         return hash(
             (
-                self.model,
+                self.__model_fields(),
                 tuple(self.IN),
                 tuple(self.OUT),
                 self.options,
@@ -68,4 +88,4 @@ def encode(component: Component, ctx: EncodingContext):
 
 # [ special types ]------------------------------------------------- *)
 
-SPECIAL_NODE_T = getattr(Cipher(1, 1, ""), "_Cipher__Special_Node")
+SPECIAL_NODE_T = getattr(Cipher(1, 1, ""), "_Cipher__Special_Node")  # noqa: B009
