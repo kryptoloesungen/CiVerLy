@@ -252,7 +252,7 @@ class SBoxCipher(Cipher):
             #
             # [!] keep an eye on this thing, might fail for cipher components
             #
-            # [×] -> failed, some components are sub-ciphers;
+            # [x] -> failed, some components are sub-ciphers;
             #        removing `sum_arr_*` for ciphers probs. won't
             #        work for now, we are using getattr()
             try:

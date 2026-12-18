@@ -8,42 +8,24 @@ corresponding evaluation (e.g. calling ``SBox_CVL`` performs a table lookup of
 the SBox with which the component is initialized).
 """
 
-import json
 import time
-import zlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from math import ceil, gcd, log2
 
 from sage.combinat.permutation import Permutation
 from sage.crypto.sbox import SBox
-from sage.geometry.polyhedron.constructor import Polyhedron
-from sage.matrix.constructor import Matrix as matrix
 from sage.matrix.special import block_matrix, identity_matrix
-from sage.modules.free_module_element import vector
 from sage.modules.vector_mod2_dense import Vector_mod2_dense
 from sage.rings.finite_rings.finite_field_constructor import GF
-from sage.rings.integer_ring import ZZ
 from sage.structure.element import Matrix as matrix_type
 
-from civerly.distorted_balls import distorted_balls
 from civerly.model_options import (
-    CRYPTANALYSIS,
-    GRANULARITY,
-    LINEAR_LAYER_MODELING,
     OPTIMIZATION,
-    SBOX_MODELING,
     InvalidModelOptionError,
 )
-from civerly.problem import MILP_CVL, SAT_CVL, Problem_CVL
+from civerly.problem import Problem_CVL
 from civerly.util import (
-    hw,
-    hw_tau,
     int_to_vec,
-    list_of_predecessor_vector_indices,
-    reduction_algorithm_ST17,
-    suppress_output,
-    translate_sat_clause,
     vec_to_int,
 )
 

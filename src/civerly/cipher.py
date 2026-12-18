@@ -114,7 +114,6 @@ class Cipher:
             self.in_node = in_node
 
             # [mtvkn@wlog-working]
-            #  
             #  Default encoder for the special node (same as `True` encoder)
 
         def __hash__(self):
@@ -1361,23 +1360,21 @@ class Cipher:
                 v: k for k, v in self.dictionaries_sat[i_comp].items()
             }
 
-             
             # [mtvkn@wlog-working]
             #
             # [!] keep an eye on this thing, might fail for cipher components
             #
-            # [×] -> failed, some components are sub-ciphers;
+            # [x] -> failed, some components are sub-ciphers;
             #        removing `sum_arr_*` for ciphers probs. won't
             #        work for now, we are using getattr()
             try:
                 objective = comp.objective
             except AttributeError:
                 objective = comp.sum_arr_sat
-            
             # translate the objective variables
             self.sum_arr_sat += [
                 (factor, self.inv_dictionaries_sat[i_comp][entry])
-                for factor, entry in objective 
+                for factor, entry in objective
             ]
 
         # Connect the SATs with each other
@@ -1614,7 +1611,6 @@ class Cipher:
             5
             ... [INFO] civerly.sboxcipher: 644 variables and 653 constraints were written to '...'
         """
-        print(model_options)
 
         log_file = None
         if model_options.write_to_file:

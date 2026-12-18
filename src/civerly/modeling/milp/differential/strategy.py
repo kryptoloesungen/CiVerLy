@@ -69,7 +69,7 @@ def encode_xor(component: XOR_CVL, ctx: MILPContext) -> None:
 
         for assignment, rhs in assignments_rhs:
             ctx.model.add_constraint(
-                sum(-var if value else var for var, value in zip(variables, assignment))
+                sum(-var if value else var for var, value in zip(variables, assignment))  # noqa: B905
                 >= rhs
             )
 
