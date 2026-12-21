@@ -11,8 +11,8 @@ from .strategy import (
     encode_rot_and,
     encode_sbox_direct,
     encode_sbox_espresso,
-    encode_xor,
     encode_special_node,
+    encode_xor,
 )
 
 __all__ = [

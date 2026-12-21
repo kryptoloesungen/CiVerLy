@@ -1,7 +1,7 @@
 from functools import cache, partial
 
 #
-from ....component import AND_CVL, C_CVL, ROT_AND_CVL, XOR_CVL, ModAdd_CVL
+from ....component import C_CVL, ROT_AND_CVL, XOR_CVL, ModAdd_CVL
 
 #
 from ...tools import (
