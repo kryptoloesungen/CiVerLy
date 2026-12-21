@@ -10,7 +10,6 @@ the SBox with which the component is initialized).
 
 import json
 import time
-import zlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from math import ceil, gcd, log2
@@ -37,6 +36,7 @@ from civerly.model_options import (
 )
 from civerly.problem import MILP_CVL, SAT_CVL, Problem_CVL
 from civerly.util import (
+    cache_file_stem,
     hw,
     hw_tau,
     int_to_vec,
@@ -2106,6 +2106,37 @@ class SBox_CVL(Component):
                 8
                 True
 
+            Differential and linear large-sbox models of the same s-box may
+            share a directory, since each uses its own cached inequations::
+
+                sage: with tempfile.TemporaryDirectory() as tmpdir:  # optional - scip
+                ....:   for cryptanalysis in (
+                ....:     CRYPTANALYSIS.DIFFERENTIAL, CRYPTANALYSIS.LINEAR,
+                ....:     CRYPTANALYSIS.DIFFERENTIAL,
+                ....:   ):
+                ....:     cipher = SBoxCipher(4, 4, name="ToySingleSBoxCipher")
+                ....:     node = cipher.add_subcipher(
+                ....:       SBox_CVL(sb, "s-box"),
+                ....:       [(cipher.IN, (i, i)) for i in range(4)]
+                ....:     )
+                ....:     cipher.add_output([(node, (i, i)) for i in range(4)])
+                ....:     model_options = MODEL_OPTIONS(
+                ....:       cryptanalysis=cryptanalysis,
+                ....:       optimization=OPTIMIZATION.MILP,
+                ....:       granularity=GRANULARITY.BITWISE,
+                ....:       sbox_modeling=SBOX_MODELING.DISTORTED_BALL,
+                ....:       milp_solver=SOLVER.SCIP,
+                ....:       path=Path(tmpdir))
+                ....:     print(cipher.analyse(model_options))
+                ....:   print(len(list(Path(tmpdir).glob("*.ineq.json"))))
+                ...
+                1
+                ...
+                1
+                ...
+                1
+                2
+
             Test small-sbox modeling for toy cipher using a single SBox with a
             unique transition of (non-trivial) maximal probability::
 
@@ -2176,8 +2207,21 @@ class SBox_CVL(Component):
             # quite large, we apply a reduction afterward to minimize the
             # number of equations used for the final model of the s-box.
 
-            # Path to file for caching the original set of inequations
-            s_file_name = "".join([f"{s_entry:x}" for s_entry in self.S])
+            # Path to file for caching the original set of inequations.
+            # The inequations depend only on the table they are computed
+            # from (DDT or LAT), so the file name is derived from that table.
+            # Naming the file after the s-box alone would let differential
+            # and linear models share a cache file (see issue #57). The table
+            # is passed as points (input, output, entry), as the order of the
+            # points does not matter for cache_file_stem.
+            s_file_name = cache_file_stem(
+                "distorted-ball",
+                [
+                    (a, b, entry)
+                    for a, row in enumerate(ddt)
+                    for b, entry in enumerate(row)
+                ],
+            )
             s_file_ineq = model_options.path / (s_file_name + ".ineq.json")
             # Load inequations if we computed them already
             if s_file_ineq.exists():
@@ -2369,15 +2413,7 @@ class SBox_CVL(Component):
             elif model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND_ESPRESSO:
                 # Espresso minimization (logical conditioning)
                 # ----------------------------------------------------------------
-                esp_file_name = f"espresso-{
-                    zlib.crc32(
-                        ''.join(
-                            [
-                                str(int(''.join(map(str, pos)), 2))
-                                for pos in sorted(posset)
-                            ]
-                        ).encode('utf-8')
-                    ):x}.pla"
+                esp_file_name = cache_file_stem("espresso", posset) + ".pla"
                 pla_file = model_options.path / esp_file_name
                 clauses = model_options.logic_minimizer.solve(pla_file, posset)
 
@@ -2508,12 +2544,7 @@ class SBox_CVL(Component):
         if model_options.sbox_modeling == SBOX_MODELING.LOGICAL_COND_ESPRESSO:
             # Espresso minimization (logical conditioning)
             # ----------------------------------------------------------------
-            esp_file_name = f"espresso-{
-                zlib.crc32(
-                    ''.join(
-                        [str(int(''.join(map(str, pos)), 2)) for pos in sorted(posset)]
-                    ).encode('utf-8')
-                ):x}.pla"  # rule for espresso file names
+            esp_file_name = cache_file_stem("espresso", posset) + ".pla"
             pla_file = model_options.path / esp_file_name
             clauses = model_options.logic_minimizer.solve(pla_file, posset)
 
