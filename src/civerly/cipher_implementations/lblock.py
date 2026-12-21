@@ -280,6 +280,8 @@ class LBLOCK_CVL(CipherImplementation_CVL, SBoxCipher):
             ....:     milp_solver=SCIP_CVL(),
             ....:     path=Path(tmpdir))
             ....:   cipher.analyse(model_options)
+            Using existing file ..., make sure it is up to date!
+            Using existing file ..., make sure it is up to date!
             4320 variables and 5089 constraints were written to ...
             6
         """
