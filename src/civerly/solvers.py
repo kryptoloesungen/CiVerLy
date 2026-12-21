@@ -1713,10 +1713,11 @@ class EXTERNAL_MILP_SOLVER_CVL(MILP_SOLVER_CVL):
             ...
             civerly.solvers.ExternalSolveRequiredError: ExternalMILPSolver:
             solve ... externally and place the result at ..., then re-run.
+            sage: stem = "convex-hull-reduction-8e0474ec1f5f4d19"
             sage: SOLVER.SCIP.invoke(
-            ....:     model_options.path / "MixColumn51845.mps",
-            ....:     model_options.path / "MixColumn51845.285dc805.sol",
-            ....:     model_options.path / "MixColumn51845.log")
+            ....:     model_options.path / f"{stem}.mps",
+            ....:     model_options.path / f"{stem}.285dc805.sol",
+            ....:     model_options.path / f"{stem}.log")
             <SOLVING_STATUS.SUCCESS: 1>
             sage: aes.analyse(model_options)
             Traceback (most recent call last):
