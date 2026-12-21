@@ -41,10 +41,10 @@ TESTS:
 """
 
 import contextlib
+import hashlib
 import os
 import sys
 import warnings
-import zlib
 from pathlib import Path
 
 from sage.geometry.polyhedron.constructor import Polyhedron
@@ -269,6 +269,71 @@ def translate_milp_constraint(VAR, constr):
     return new_constr
 
 
+def cache_file_stem(method, points):
+    r"""
+    Return the stem ``"<method>-<digest>"`` of a file that caches an
+    intermediate result (e.g. inequations or a reduction MILP of a
+    component model) in ``model_options.path``.
+
+    The digest consists of the first 16 hexadecimal digits of the SHA-256
+    hash of the set ``points``: the points are sorted and written with ``,``
+    between coordinates and ``;`` between points. Hence, the same set of
+    points always gives the same name, independent of order and container
+    types, and different sets always give different names. So a cache file
+    is never reused for a different input, as long as ``points`` describes
+    everything the cached result depends on (e.g. the possible transitions
+    of a component, or the entries of a DDT/LAT).
+
+    INPUT:
+
+        - ``method`` -- string; name of the modeling method, used as prefix
+          (e.g. ``"espresso"``)
+
+        - ``points`` -- iterable of iterables of integers; e.g. the possible
+          transitions of a component, each given as a list of bits. To
+          describe a table, pass its entries as points ``(row, column,
+          entry)``, since the order of ``points`` is ignored.
+
+    EXAMPLES::
+
+        sage: from civerly.util import cache_file_stem
+        sage: cache_file_stem("espresso", [[0, 1], [1, 0]])
+        'espresso-...'
+        sage: len(cache_file_stem("espresso", [[0, 1], [1, 0]]))
+        25
+
+    The order and the container types of the points do not matter::
+
+        sage: stem = cache_file_stem("espresso", [[0, 1], [1, 0]])
+        sage: stem == cache_file_stem("espresso", ((1, 0), (0, 1)))
+        True
+
+    Different sets of points (also of different lengths) give different
+    names::
+
+        sage: stem == cache_file_stem("espresso", [[0, 1], [1, 1]])
+        False
+        sage: x = cache_file_stem("espresso", [[0, 1], [1]])
+        sage: x == cache_file_stem("espresso", [[0], [1, 1]])
+        False
+
+    Tables are passed as points ``(row, column, entry)``, so tables with
+    swapped rows give different names::
+
+        sage: t1, t2 = [[4, 0], [0, 4]], [[0, 4], [4, 0]]
+        sage: p1 = [(a, b, e) for a, r in enumerate(t1) for b, e in enumerate(r)]
+        sage: p2 = [(a, b, e) for a, r in enumerate(t2) for b, e in enumerate(r)]
+        sage: cache_file_stem("ball", p1) == cache_file_stem("ball", p2)
+        False
+    """
+    data = ";".join(
+        ",".join(str(coordinate) for coordinate in point)
+        for point in sorted(tuple(int(x) for x in point) for point in points)
+    )
+    digest = hashlib.sha256(data.encode("utf-8")).hexdigest()[:16]
+    return f"{method}-{digest}"
+
+
 def reduction_algorithm_ST17(comp, posset, model_options, PROB=None):
     r"""
     Implements Yosuke Todos and Yu Sasakis Reduction Algorithm
@@ -296,25 +361,10 @@ def reduction_algorithm_ST17(comp, posset, model_options, PROB=None):
     # generate and solve MILP to minimize number of constraints
 
     # STEP 2.1:
-    # set name of the temporary file in which the reduction milp is stored
+    # set name of the temporary file in which the reduction milp is stored.
+    # The reduction milp only depends on the set of possible points.
     # ------------------------------------------------------------------------
-    if isinstance(comp, LinearLayer_CVL):
-        file_name = (
-            comp.name
-            + str(sum([ZZ(i) for i in comp.binary_matrix[0]]))
-            + str(sum([ZZ(j) for i in comp.binary_matrix for j in i]))
-            + str(sum([ZZ(i) for i in comp.binary_matrix[-1]]))
-        )
-    elif isinstance(comp, SBox_CVL):
-        file_name = f"{
-            zlib.crc32(
-                ''.join([f'{s_entry:x}' for s_entry in comp.S]).encode('utf-8')
-            ):x}"
-    else:
-        raise ValueError(
-            "reduction_algorithm_ST17 can only be applied to "
-            f"LinearLayer_CVL or SBox_CVL, not to {type(comp)}"
-        )
+    file_name = cache_file_stem("convex-hull-reduction", posset)
     # ------------------------------------------------------------------------
     file_mps = model_options.path / (file_name + ".mps")
 
