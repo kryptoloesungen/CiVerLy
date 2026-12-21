@@ -2181,8 +2181,8 @@ class ESPRESSO_CVL(LOGIC_MINIMIZER_CVL):
             civerly.solvers.ExternalSolveRequiredError: ExternalLogicMinimizer: ...
             sage: # optional - espresso cryptominisat
             sage: SOLVER.ESPRESSO.invoke(
-            ....:   model_options.path / "espresso-8e23b46a.pla",
-            ....:   model_options.path / "espresso-8e23b46a_out.pla"
+            ....:   model_options.path / "espresso-eca0270d0b4155fa.pla",
+            ....:   model_options.path / "espresso-eca0270d0b4155fa_out.pla"
             ....: )
             sage: cipher.analyse(model_options=model_options)
             97 variables and 655 clauses were written to ...
@@ -2237,8 +2237,8 @@ class EXTERNAL_LOGIC_MINIMIZER_CVL(LOGIC_MINIMIZER_CVL):
             civerly.solvers.ExternalSolveRequiredError: ExternalLogicMinimizer:
             minimize ... externally and place the result at ..., then re-run.
             sage: SOLVER.ESPRESSO.invoke(
-            ....:     model_options.path / "espresso-d1bda7a.pla",
-            ....:     model_options.path / "espresso-d1bda7a_out.pla")
+            ....:     model_options.path / "espresso-f126cae13bebcfe3.pla",
+            ....:     model_options.path / "espresso-f126cae13bebcfe3_out.pla")
             sage: gift_cipher.analyse(model_options)
             2048 variables and 5377 clauses were written to '...'
             3.4
